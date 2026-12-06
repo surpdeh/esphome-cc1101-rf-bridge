@@ -1,0 +1,24 @@
+== idle
+   17.764s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=5  T=334us
+   37.763s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=5  T=334us
+   53.584s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=60  T=334us
+   57.763s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=5  T=334us
+   77.763s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=5  T=334us
+noise 0.9 peak 64.2 thr 32.6
+80 complete 12-bit frames (13 rising edges)
+frame period (rise->rise)          n=   75 nominal  24264.0  mean  24267.6  std    5.6  min  24244.1  max  24269.5  mean err +0.01%
+high width ~337                    n=  640 nominal    337.0  mean    336.4  std   12.5  min    324.2  max    350.6  mean err -0.17%
+high width ~674                    n=  400 nominal    674.0  mean    673.6  std    5.9  min    649.4  max    675.8  mean err -0.05%
+bursts (start s, frames): [(np.float64(17.76), 5), (np.float64(37.76), 5), (np.float64(53.58), 60), (np.float64(57.76), 5), (np.float64(77.76), 5)]
+== load
+   17.150s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=5  T=334us
+   32.975s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=60  T=334us
+   37.150s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=5  T=334us
+   57.149s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=5  T=334us
+   77.149s  uc7216t     bits=111110000000  dip=1-1-1-1  addr=111110  button=release  code=0x00  repeats=5  T=334us
+noise 1.0 peak 64.1 thr 32.5
+80 complete 12-bit frames (13 rising edges)
+frame period (rise->rise)          n=   75 nominal  24264.0  mean  24267.6  std    5.7  min  24243.2  max  24269.5  mean err +0.01%
+high width ~337                    n=  640 nominal    337.0  mean    336.9  std   12.5  min    324.2  max    350.6  mean err -0.03%
+high width ~674                    n=  400 nominal    674.0  mean    673.8  std    5.5  min    649.4  max    675.8  mean err -0.02%
+bursts (start s, frames): [(np.float64(17.15), 5), (np.float64(32.98), 60), (np.float64(37.15), 5), (np.float64(57.15), 5), (np.float64(77.15), 5)]

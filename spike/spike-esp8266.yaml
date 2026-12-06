@@ -1,0 +1,124 @@
+# SPIKE ONLY (throwaway). ESPHome on ESP8266 (Wemos D1 mini) + CC1101 (E07-M1101D).
+# Wiring: SCK=GPIO14(D5) MISO=GPIO12(D6) MOSI=GPIO13(D7) CSN=GPIO15(D8) GDO0=GPIO5(D1) GDO2=GPIO4(D2)
+# secrets.yaml (placeholders only, outside the repo): wifi_ssid, wifi_password, ap_password, ota_password
+substitutions:
+  freq: 433.92MHz
+  tx_power: "-20"          # dBm; cc1101 allows -30..11
+
+esphome:
+  name: rfspike
+  on_boot:
+    priority: -100
+    then:
+      - logger.log: "SPIKE boot"
+
+esp8266:
+  board: d1_mini
+
+logger:
+  level: VERY_VERBOSE      # remote_receiver dump: raw prints the pulse list only at VERY_VERBOSE
+  baud_rate: 115200
+  logs:
+    wifi: DEBUG
+    wifi_esp8266: DEBUG
+    web_server: INFO
+    mdns: INFO
+    component: WARN
+    sensor: INFO
+    button: INFO
+    spi_device: DEBUG
+
+# api: intentionally absent
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid          # placeholder: never reachable in the spike
+  password: !secret wifi_password
+  ap:
+    ssid: "rfspike-fallback"
+    password: !secret ap_password
+    ap_timeout: 10s                # fallback AP up quickly after boot
+captive_portal:
+
+web_server:
+  port: 80
+
+spi:
+  clk_pin: GPIO14
+  miso_pin: GPIO12
+  mosi_pin: GPIO13
+
+cc1101:
+  id: radio
+  cs_pin: GPIO15
+  frequency: ${freq}
+  modulation_type: ASK/OOK
+  output_power: ${tx_power}
+  symbol_rate: 5000        # in async serial mode this only sets the RX filter/data-rate-ish; OOK edges pass through
+  filter_bandwidth: 203kHz
+  # packet_mode default false = async serial (data on GDO0 TX / GDO0+GDO2 RX)
+
+remote_transmitter:
+  id: tx
+  pin: GPIO5               # GDO0 (TX data in)
+  carrier_duty_percent: 100
+  on_transmit:
+    then:
+      - cc1101.begin_tx: radio
+  on_complete:
+    then:
+      - cc1101.begin_rx: radio
+
+remote_receiver:
+  id: rx
+  pin: GPIO4               # GDO2 (RX data out)
+  dump: raw
+  tolerance: 25%
+  filter: 100us
+  idle: 5ms
+  buffer_size: 4kb
+
+globals:
+  - id: t0
+    type: uint32_t
+
+button:
+  # 5 repeats of the harmless Lucci uc7216t "release" frame, DIP 1-1-1-1 (~120 ms)
+  - platform: template
+    name: "TX Lucci release x5"
+    id: btn_tx5
+    on_press:
+      - lambda: 'id(t0) = millis();'
+      - remote_transmitter.transmit_raw:
+          code: [337, -337, 674, -337, 674, -337, 674, -337, 674, -337, 674, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -11795]
+          repeat:
+            times: 5
+            wait_time: 0s
+      - lambda: 'ESP_LOGI("spike", "tx x5 returned after %u ms", (unsigned)(millis() - id(t0)));'
+  # 60 repeats (~1.5 s) to measure blocking
+  - platform: template
+    name: "TX Lucci release x60"
+    id: btn_tx60
+    on_press:
+      - lambda: 'id(t0) = millis();'
+      - remote_transmitter.transmit_raw:
+          code: [337, -337, 674, -337, 674, -337, 674, -337, 674, -337, 674, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -11795]
+          repeat:
+            times: 60
+            wait_time: 0s
+      - lambda: 'ESP_LOGI("spike", "tx x60 returned after %u ms", (unsigned)(millis() - id(t0)));'
+
+# bench automation (no network needed): x5 every 20 s, x60 every 60 s
+interval:
+  - interval: 20s
+    then:
+      - button.press: btn_tx5
+  - interval: 60s
+    startup_delay: 35s
+    then:
+      - button.press: btn_tx60
+  - interval: 30s
+    then:
+      - lambda: 'ESP_LOGI("spike", "free heap %u, max block %u, frag %u%%", (unsigned) ESP.getFreeHeap(), (unsigned) ESP.getMaxFreeBlockSize(), (unsigned) ESP.getHeapFragmentation());'

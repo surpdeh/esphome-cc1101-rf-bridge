@@ -1,0 +1,200 @@
+# SPIKE ONLY (throwaway). VARIANT: mqtt + runtime-settable broker (task E/F), no api. ESPHome on ESP8266 (Wemos D1 mini) + CC1101 (E07-M1101D).
+# Wiring: SCK=GPIO14(D5) MISO=GPIO12(D6) MOSI=GPIO13(D7) CSN=GPIO15(D8) GDO0=GPIO5(D1) GDO2=GPIO4(D2)
+# secrets.yaml (placeholders only, outside the repo): wifi_ssid, wifi_password, ap_password, ota_password
+substitutions:
+  freq: 433.92MHz
+  tx_power: "-20"          # dBm; cc1101 allows -30..11
+
+esphome:
+  name: rfspike
+  on_boot:
+    priority: -100
+    then:
+      - logger.log: "SPIKE boot"
+      # apply restored runtime settings (text entities restore in their setup(), before this priority -100 hook)
+      # SPIKE ONLY: seed placeholder values once, to prove restore_value survives a reboot
+      - if:
+          condition:
+            lambda: 'return id(txt_broker).state.empty();'
+          then:
+            - logger.log: "SPIKE: text entities empty, seeding placeholders (first boot only)"
+            - text.set:
+                id: txt_broker
+                value: "broker.invalid"
+            - text.set:
+                id: txt_user
+                value: "spike-user"
+            - text.set:
+                id: txt_pass
+                value: "spike-pass"
+      - lambda: |-
+          const std::string &h = id(txt_broker).state;
+          ESP_LOGI("spike", "restored broker='%s' user='%s' pass_len=%u", h.c_str(), id(txt_user).state.c_str(), (unsigned) id(txt_pass).state.size());
+          if (!h.empty()) {
+            id(mqtt_client).set_broker_address(h);
+            id(mqtt_client).set_username(id(txt_user).state);
+            id(mqtt_client).set_password(id(txt_pass).state);
+            id(mqtt_ready) = true;
+          }
+
+esp8266:
+  board: d1_mini
+
+logger:
+  level: DEBUG
+  baud_rate: 115200
+  logs:
+    wifi: DEBUG
+    wifi_esp8266: DEBUG
+    web_server: INFO
+    mdns: INFO
+    component: WARN
+    sensor: INFO
+    button: INFO
+    spi_device: DEBUG
+
+# api: intentionally absent
+mqtt:
+  id: mqtt_client
+  broker: "0.0.0.0"          # compile-time placeholder; replaced at runtime from the text entities below
+  enable_on_boot: false      # do not connect until runtime settings were applied
+  reboot_timeout: 0s         # never reboot just because the broker is unconfigured/unreachable
+  discovery: false
+  topic_prefix: rfbridge/rfspike
+
+globals:
+  - id: mqtt_ready
+    type: bool
+    initial_value: 'false'
+  - id: t0
+    type: uint32_t
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid          # placeholder: never reachable in the spike
+  password: !secret wifi_password
+  ap:
+    ssid: "rfspike-fallback"
+    password: !secret ap_password
+    ap_timeout: 10s                # fallback AP up quickly after boot
+captive_portal:
+
+web_server:
+  port: 80
+
+spi:
+  clk_pin: GPIO14
+  miso_pin: GPIO12
+  mosi_pin: GPIO13
+
+cc1101:
+  id: radio
+  cs_pin: GPIO15
+  frequency: ${freq}
+  modulation_type: ASK/OOK
+  output_power: ${tx_power}
+  symbol_rate: 5000        # in async serial mode this only sets the RX filter/data-rate-ish; OOK edges pass through
+  filter_bandwidth: 203kHz
+  # packet_mode default false = async serial (data on GDO0 TX / GDO0+GDO2 RX)
+
+remote_transmitter:
+  id: tx
+  pin: GPIO5               # GDO0 (TX data in)
+  carrier_duty_percent: 100
+  on_transmit:
+    then:
+      - cc1101.begin_tx: radio
+  on_complete:
+    then:
+      - cc1101.begin_rx: radio
+
+remote_receiver:
+  id: rx
+  pin: GPIO4               # GDO2 (RX data out)
+  dump: raw
+  tolerance: 25%
+  filter: 100us
+  idle: 5ms
+  buffer_size: 4kb
+
+text:
+  - platform: template
+    name: "MQTT broker host"
+    id: txt_broker
+    optimistic: true
+    restore_value: true
+    mode: text
+    min_length: 0
+    max_length: 64
+    entity_category: config
+    set_action:
+      - lambda: 'id(mqtt_client).set_broker_address(x);'
+  - platform: template
+    name: "MQTT username"
+    id: txt_user
+    optimistic: true
+    restore_value: true
+    mode: text
+    max_length: 32
+    entity_category: config
+    set_action:
+      - lambda: 'id(mqtt_client).set_username(x);'
+  - platform: template
+    name: "MQTT password"
+    id: txt_pass
+    optimistic: true
+    restore_value: true
+    mode: password
+    max_length: 64
+    entity_category: config
+    set_action:
+      - lambda: 'id(mqtt_client).set_password(x);'
+
+button:
+  # 5 repeats of the harmless Lucci uc7216t "release" frame, DIP 1-1-1-1 (~120 ms)
+  - platform: template
+    name: "TX Lucci release x5"
+    id: btn_tx5
+    on_press:
+      - lambda: 'id(t0) = millis();'
+      - remote_transmitter.transmit_raw:
+          code: [337, -337, 674, -337, 674, -337, 674, -337, 674, -337, 674, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -11795]
+          repeat:
+            times: 5
+            wait_time: 0s
+      - lambda: 'ESP_LOGI("spike", "tx x5 returned after %u ms", (unsigned)(millis() - id(t0)));'
+  # 60 repeats (~1.5 s) to measure blocking
+  - platform: template
+    name: "TX Lucci release x60"
+    id: btn_tx60
+    on_press:
+      - lambda: 'id(t0) = millis();'
+      - remote_transmitter.transmit_raw:
+          code: [337, -337, 674, -337, 674, -337, 674, -337, 674, -337, 674, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -674, 337, -11795]
+          repeat:
+            times: 60
+            wait_time: 0s
+      - lambda: 'ESP_LOGI("spike", "tx x60 returned after %u ms", (unsigned)(millis() - id(t0)));'
+
+# bench automation (no network needed): x5 every 20 s, x60 every 60 s
+interval:
+  - interval: 20s
+    then:
+      - button.press: btn_tx5
+  - interval: 60s
+    startup_delay: 35s
+    then:
+      - button.press: btn_tx60
+  - interval: 5s     # connect once Wi-Fi is up and settings exist (mqtt.enable is idempotent)
+    then:
+      - if:
+          condition:
+            lambda: 'return id(mqtt_ready) && wifi::global_wifi_component->is_connected();'
+          then:
+            - mqtt.enable:
+  - interval: 30s
+    then:
+      - lambda: 'ESP_LOGI("spike", "free heap %u, max block %u, frag %u%%", (unsigned) ESP.getFreeHeap(), (unsigned) ESP.getMaxFreeBlockSize(), (unsigned) ESP.getHeapFragmentation());'

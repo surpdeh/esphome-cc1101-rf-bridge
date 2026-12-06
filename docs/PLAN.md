@@ -48,6 +48,18 @@ Dev host with the board on USB serial. Python venv with `esphome`, `esptool`; `r
    5. Heap and uptime soak (24 h) with periodic commands.
    6. OTA update keeps working and keeps Wi-Fi/MQTT settings.
 
+
+### Spike results (2026-12-06): GO with caveats
+
+ESPHome 2026.11.2 builds for the D1 mini with the built-in `cc1101` (OOK, async) and `remote_transmitter`/`remote_receiver`, with no `api`. RAM about 40%, flash about 42% with MQTT. The chip is found over SPI (version 0x14).
+
+- **TX verified** with an RTL-SDR: a Lucci `uc7216t` test frame decoded exactly; frame period within 0.01% and pulse widths within 0.2% of nominal; jitter about 6 us, unchanged with Wi-Fi scanning.
+- **`remote_transmitter` blocks the main loop** for the whole send (1.46 s for 60 repeats; no WDT reset). The frame-at-a-time rule stands.
+- **Runtime MQTT settings work:** `template` text entities with `restore_value`, `mqtt` with `enable_on_boot: false`, applied in an `on_boot` lambda via `set_broker_address/set_username/set_password`, then `mqtt.enable`. Survives reboot and reflash.
+- **Untested:** RX of a real remote, Wi-Fi station traffic under load, captive portal, a real broker connection, entering the settings through the web UI.
+- `remote_receiver` shows raw pulses only at `VERY_VERBOSE`. Use filter 100us, idle 5ms, tolerance 25%.
+- Files: [`spike/`](../spike/).
+
 ## 2. Build and test the Home Assistant integration (`custom_components/cc1101_rf_bridge`)
 
 1. **Storage model:** bridge (MQTT node), devices (type, name, DIP / remote ID / address), counters (persisted with an immediate save, before publish).
