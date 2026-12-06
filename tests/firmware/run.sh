@@ -18,4 +18,5 @@ for std in 11 14; do
   cmake -S "$here" -B "$root/std$std" -DRF_CXX_STD=$std >/dev/null
   cmake --build "$root/std$std" -j"$(nproc)" >/dev/null
   "$root/std$std/protocol_tests" | tail -1
+  "$root/std$std/core_tests" | tail -1
 done

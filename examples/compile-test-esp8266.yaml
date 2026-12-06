@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Minimal configuration used to check that the rf_bridge component compiles (CI / development).
+# The real, documented examples are separate files. Secrets are placeholders: see secrets.yaml.example in the docs.
+# Wiring (Wemos D1 mini + CC1101): SCK GPIO14, MISO GPIO12, MOSI GPIO13, CSN GPIO15, GDO0 GPIO5 (TX), GDO2 GPIO4 (RX).
+esphome:
+  name: rfbridge-test
+
+esp8266:
+  board: d1_mini
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "rfbridge-test"
+    password: !secret ap_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+mqtt:
+  broker: !secret mqtt_broker
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+  discovery: false
+  log_topic: null
+
+spi:
+  clk_pin: GPIO14
+  miso_pin: GPIO12
+  mosi_pin: GPIO13
+
+cc1101:
+  id: radio
+  cs_pin: GPIO15
+  frequency: 433.92MHz
+  modulation_type: ASK/OOK
+  output_power: -20
+  symbol_rate: 5000
+  filter_bandwidth: 203kHz
+
+remote_transmitter:
+  id: rf_tx
+  pin: GPIO5
+  carrier_duty_percent: 100
+  on_transmit:
+    then:
+      - cc1101.begin_tx: radio
+  on_complete:
+    then:
+      - cc1101.begin_rx: radio
+
+remote_receiver:
+  id: rf_rx
+  pin: GPIO4
+  tolerance: 25%
+  filter: 100us
+  idle: 5ms
+  buffer_size: 4kb
+
+rf_bridge:
+  id: bridge
+  transmitter_id: rf_tx
+  receiver_id: rf_rx
+  radio_id: radio
+
+# Offline test hook: inject a request without a network (needs no MQTT connection to be logged).
+interval:
+  - interval: 60s
+    then:
+      - rf_bridge.inject:
+          payload: '{"id":"selftest","proto":"lucci_uc7216t","params":{"dip":"1-0-1-0","button":"OFF","repeats":1}}'

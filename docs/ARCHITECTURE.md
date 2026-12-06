@@ -60,11 +60,12 @@ Base topic: `rfbridge/<node>` where `<node>` is the device name chosen when flas
 | Topic | Direction | Retained | Payload |
 |---|---|---|---|
 | `rfbridge/<node>/status` | fw → HA | yes (LWT) | `online` / `offline` |
-| `rfbridge/<node>/info` | fw → HA | yes | `{"version":"0.1.0","protocols":["lucci_uc7216t","lucci_213280","somfy_rts"],"freq_mhz":433.42}` |
+| `rfbridge/<node>/info` | fw → HA | yes | `{"version":"0.1.0","protocols":["lucci_uc7216t","lucci_213280","somfy_rts"],"freq_mhz":433.92,"power_dbm":-20,"rx":true}` (`freq_mhz`/`power_dbm` only if the component knows the radio, `rx` only if a receiver is configured; republished after a `config/set`) |
 | `rfbridge/<node>/tx/set` | HA → fw | no (QoS 1) | transmit request (below) |
 | `rfbridge/<node>/tx/result` | fw → HA | no | `{"id":"…","ok":true,"frames":3,"ms":420}` or `{"id":"…","ok":false,"error":"busy"}` |
 | `rfbridge/<node>/rx` | fw → HA | no | decoded frame from a real remote (below). Used for state tracking and "learn" |
-| `rfbridge/<node>/config/set` | HA → fw | no | `{"rx":true,"freq_mhz":433.42,"power_dbm":-10}`: runtime radio settings |
+| `rfbridge/<node>/config/set` | HA → fw | no (QoS 1) | `{"id":"c1","rx":true,"freq_mhz":433.42,"power_dbm":-10}`: runtime settings (all keys optional but at least one; `id` optional; not persisted, a reboot restores the YAML values) |
+| `rfbridge/<node>/config/result` | fw → HA | no | `{"id":"c1","ok":true,"freq_mhz":433.42,"power_dbm":-10,"rx":true}` or `{"id":"c1","ok":false,"error":"unsupported"}` |
 
 Transmit requests (`tx/set`). `id` is a unique string chosen by HA and echoed in the result.
 
@@ -84,10 +85,12 @@ Optional `repeats`: for `lucci_uc7216t` the number of button frames (default 20,
 Received frame (`rx`):
 
 ```json
-{"proto":"lucci_uc7216t","params":{"dip":"0-0-0-1","button":"HI"},"rssi":-62,"ts_ms":123456789}
+{"proto":"lucci_uc7216t","params":{"dip":"0-0-0-1","button":"HI"},"ts_ms":123456789}
 ```
 
-The firmware validates every field and rejects anything else with `ok:false` and an `error` of `bad_params`, `unknown_protocol`, `unknown_button` (button or command name not in the protocol's table) or `out_of_range`; `busy` is added when the queue is full. Nothing is transmitted on error.
+`ts_ms` is the firmware uptime in ms (wraps after about 49 days). `rssi` (dBm) is only present if the firmware can read it; the current component cannot (ESPHome's `remote_receiver` does not report it), so it is omitted. Only complete, checksum-valid frames with a known button are published. Truncated frames, Somfy frames with a bad checksum, unknown codes and the Lucci release frames are dropped, and repeats of the same frame within `rx_min_interval` are published once (a held button gives one message).
+
+The firmware validates every field and rejects anything else with `ok:false` and an `error` of `bad_params`, `unknown_protocol`, `unknown_button` (button or command name not in the protocol's table) or `out_of_range`; `busy` is added when the queue is full (the capacity, `max_queue`, counts the request being transmitted), `too_large` when the payload exceeds `max_payload`. `config/set` adds `unsupported` (frequency/power without a `radio_id`, or `rx:true` without a receiver) and answers `busy` for frequency/power changes while a transmission is queued. Nothing is transmitted on error. The `id` in a result is echoed only when the request had a valid id (a string of 1..64 bytes); otherwise it is omitted.
 
 ## 4. Message flows
 
@@ -203,7 +206,7 @@ flowchart TB
     direction TB
     MQ["rf_bridge: MQTT handler<br/>parse, validate, queue, publish results"]
     Q["TX scheduler<br/>one frame per loop() so Wi-Fi and WDT keep running"]
-    P["protocols/ (pure C++, no ESPHome dependency)<br/>lucci_uc7216t, lucci_213280, somfy_rts<br/>encode(params) → pulses; decode(pulses) → params"]
+    P["protocol library (pure C++, no ESPHome dependency)<br/>lucci_uc7216t, lucci_213280, somfy_rts<br/>encode(params) → pulses; decode(pulses) → params"]
     RXH["RX decoder<br/>pulses from remote_receiver → rx messages"]
     ESPH["ESPHome: cc1101, remote_transmitter, remote_receiver, mqtt, wifi (captive portal), ota"]
     MQ --> Q --> P
@@ -229,7 +232,9 @@ Repository layout (planned):
 
 ```
 components/rf_bridge/            # ESPHome external component
-  protocols/                     # pure C++, unit-tested on the host
+                                 # protocol library (common.h, params.*, lucci_*, somfy_rts.*, protocols.*) and
+                                 # bridge_core.* are pure C++, unit-tested on the host; rf_bridge.* is the ESPHome glue.
+                                 # Flat on purpose: ESPHome only copies files directly inside a component directory
 custom_components/cc1101_rf_bridge/   # Home Assistant integration (HACS-installable)
 tests/
   vectors/                       # golden frames shared by firmware and integration tests

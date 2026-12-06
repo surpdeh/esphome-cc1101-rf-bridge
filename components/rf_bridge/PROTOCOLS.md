@@ -1,5 +1,8 @@
 # Protocol library (`rfb::`)
 
+These files sit directly in `components/rf_bridge/` (ESPHome copies only top-level files of a component directory); the host tests build them without the ESPHome glue (`rf_bridge.cpp`, `automation.h`).
+
+
 Pure C++ (builds as C++11/14/17, `-fno-exceptions -fno-rtti`), no ESPHome or Arduino headers, no heap, no
 `std::string`/containers. Everything is verified against the golden vectors in [`tests/vectors/`](../../../tests/vectors/SCHEMA.md).
 Timing and bit layouts are described there; this file is the API.
