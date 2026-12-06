@@ -3,13 +3,13 @@
     "step": {
       "user": {
         "title": "Add an RF bridge",
-        "description": "Enter the node name of the rf_bridge board (the MQTT topic is rfbridge/<node>). The board must be online.",
+        "description": "Enter the node name of the rf_bridge board (the MQTT topics start with rfbridge/NODE). The board must be online.",
         "data": { "node": "Node name" }
       }
     },
     "error": {
       "invalid_node": "Use 1 to 32 letters, digits, '-' or '_'.",
-      "no_response": "Nothing was received on rfbridge/<node>/status. Check the node name and that the board is connected to the broker.",
+      "no_response": "Nothing was received on the status topic of this node (rfbridge/NODE/status). Check the node name and that the board is connected to the broker.",
       "bridge_offline": "The bridge is registered with the broker but reports offline."
     },
     "abort": {
