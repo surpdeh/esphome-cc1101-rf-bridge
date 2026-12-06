@@ -100,3 +100,15 @@ SOAK_DIR=~/src/rf-bridge-work/soak ~/src/rf-bridge-work/soak/stop.sh        # lo
 ~/src/rf-bridge-work/soak/report.sh                                          # final summary first, if you want it
 ```
 The board keeps running the self-test firmware (and keeps transmitting at -20 dBm about every 45 s) until it is reflashed or unplugged.
+
+## First real-device test (2026-12-07)
+
+| Device | Request | Power | Result |
+|---|---|---|---|
+| Lucci 213280-style fan, remote on the bench | `lucci_213280` button `SPEED3`, 15 frames, 433.98 MHz | -10 dBm | **No response** (6 sends) |
+| same fan, same position | same request | +10 dBm (the POC's `setpa 10`) | **Fan started** |
+
+Takeaways:
+- The low default power used for synthetic soak traffic (-20 dBm) is too low for a real fan at normal distance. Real-device use needs roughly the POC's +10 dBm in that position. Check your local limits (the CC1101 setting is the output of the module, not the radiated power) and use the lowest level that works.
+- The fan accepted frames whose period is about 7% longer than nominal (see the timing table above), so the per-frame `begin_tx`/`begin_rx` overhead did not prevent operation for this model. Other models and RTS blinds are still untested.
+- Still untested on real devices: uc7216t fans, RTS blinds (needs a virtual-remote PROG pairing), RX of real remotes.
