@@ -2,6 +2,35 @@
 
 Goal: control Lucci-remote-compatible ceiling fans and RTS-compatible blinds from Home Assistant, through MQTT, via an ESP8266 (Wemos D1 mini, CP210x) + CC1101. Reusable by other enthusiasts. Architecture: [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Progress (updated 2026-12-07)
+
+| Plan item | Status | Notes |
+|---|---|---|
+| 1.1 Spike (ESPHome + CC1101 on ESP8266) | **Done: GO** | TX verified with an RTL-SDR; runtime MQTT settings prototype |
+| 1.2 Golden vectors | **Done** | 475 valid + 170 invalid vectors, cross-checked against the owner's POC |
+| 1.3 Protocol library (C++) | **Done** | Allocation-free, host tests incl. sanitizers and fuzz (226k checks) |
+| 1.4 `rf_bridge` component | **Done** | Compiles for ESP8266 and ESP32; queue, one frame per loop, MQTT contract, RX decode |
+| 1.5 Examples and docs | **Done** | Per-protocol frequencies, runtime MQTT package, security profiles, `docs/CONFIGURATION.md` |
+| 1.6 Bench tests and soak | **Done (automated subset)** | See below and [BENCH-TESTS.md](BENCH-TESTS.md) |
+| First real device (fan, `lucci_213280`) | **Works** at +10 dBm; no response at -10 dBm | |
+| Real blinds, uc7216t fans, RX of real remotes | Not yet tested | Needs virtual-remote PROG pairing and DIP patterns |
+| Captive portal, real MQTT broker, web UI, OTA | Not yet tested | Board has only run without network |
+| 2 Home Assistant integration | **Not started** | Next major piece |
+| 3 GitHub CI and release workflows | **Not started** | |
+| 4 Install on the board with captive portal | **Not started** | |
+| 5 HA deployment and integration tests | **Not started** | |
+
+**Soak result (5 h 24 min, ended 2026-12-07 07:01 when the board was reflashed for the fan test; the 8 h target was not reached):**
+0 reboots, 0 watchdog/crash lines, free heap flat (28.4-29.6 KB, slope -2 B/h), 474 valid requests OK, 639 hostile payloads each rejected with the expected code, 6 `busy` floods handled, 21/21 RTL-SDR decode checks passed (27/27 expected requests matched, 0 unexpected bursts). Three long-loop warnings (86-146 ms) during the longest requests.
+
+**Open findings**
+1. Frame period is 2-10% longer than nominal (CC1101 `begin_tx`/`begin_rx` around every frame). The 213280 fan accepted it. Fix if another model refuses: switch TX/RX once per request.
+2. Real devices need roughly the POC's +10 dBm in the owner's layout; the synthetic soak ran at -20 dBm.
+3. `remote_receiver` cannot report RSSI, so `rx` messages omit it; the receive frequency defaults to the Lucci carrier, so RTS remotes are not heard unless `frequencies.rx` is changed.
+4. Untested: RX, Wi-Fi/AP behaviour during long sends, OTA, captive portal.
+
+**Next steps:** test the remaining real devices (fan buttons, uc7216t fans, one blind with a virtual remote); then item 2 (HA integration, using the vectors), item 3 (CI/release), items 4-5 (install and integrate).
+
 ## 0. Decisions
 
 **Approach: an ESPHome external-component repo plus a small Home Assistant custom integration. No fork of Tasmota or ESPHome.**
