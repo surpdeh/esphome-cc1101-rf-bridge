@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CC1101 RF Bridge: install</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;line-height:1.5}</style>
+</head>
+<body>
+<h1>CC1101 RF Bridge</h1>
+<p>Flash the firmware from your browser (Chrome or Edge, board connected by USB). This erases the board.
+The image contains no secrets and uses the <strong>open</strong> security profile: provision Wi-Fi with no strangers nearby,
+and keep the board on a trusted network. See the
+<a href="https://github.com/surpdeh/esphome-cc1101-rf-bridge/blob/main/docs/CONFIGURATION.md">configuration guide</a>.</p>
+<h2>Wemos D1 mini (ESP8266)</h2>
+<esp-web-install-button manifest="manifest-esp8266-d1-mini.json"></esp-web-install-button>
+<h2>ESP32 DevKit</h2>
+<esp-web-install-button manifest="manifest-esp32-devkit.json"></esp-web-install-button>
+<p>Not affiliated with Somfy, Lucci Air or any remote maker. Check the 433&nbsp;MHz rules of your country.</p>
+</body>
+</html>

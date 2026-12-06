@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ESPHOME_PINNED: "2026.11.2"
+  ARDUINOJSON_VERSION: "7.4.3"     # the version ESPHome 2026.11 uses
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install yamllint
+      - run: yamllint --strict -c .yamllint.yaml examples .github .yamllint.yaml
+      - name: Generated test header is up to date
+        run: python3 tools/gen_test_header.py --check
+      - uses: fsfe/reuse-action@v5
+
+  firmware-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: ArduinoJson sources (for the JSON mapping test)
+        run: |
+          curl -fsSL "https://github.com/bblanchon/ArduinoJson/archive/refs/tags/v${ARDUINOJSON_VERSION}.tar.gz" -o "$RUNNER_TEMP/aj.tgz"
+          mkdir "$RUNNER_TEMP/aj" && tar -xzf "$RUNNER_TEMP/aj.tgz" -C "$RUNNER_TEMP/aj" --strip-components=1
+          echo "ARDUINOJSON_DIR=$RUNNER_TEMP/aj/src" >> "$GITHUB_ENV"
+      - name: Host tests (plain, ASan+UBSan, C++11/14)
+        run: tests/firmware/run.sh
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
+      - run: pip install -r requirements_test.txt
+      - run: pytest --cov=custom_components --cov-report=term-missing
+
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration
+          ignore: brands
+
+  esphome-config:
+    # Cheap validation of every example against the pinned ESPHome, before the slow compiles.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install "esphome==${ESPHOME_PINNED}"
+      - run: CMD=config tools/compile_examples.sh
+
+  esphome-compile:
+    needs: [esphome-config, firmware-tests]
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.esphome == 'latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        esphome: ["pinned"]
+        target: [esp8266-d1-mini, esp32-devkit, variant-d1-secrets-mqtt, variant-d1-open, variant-d1-web3]
+        include:
+          # Newest ESPHome: early warning only (does not fail the build)
+          - esphome: latest
+            target: esp8266-d1-mini
+          - esphome: latest
+            target: esp32-devkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.esphome }}-${{ matrix.target }}-${{ hashFiles('components/**', 'examples/**') }}
+          restore-keys: |
+            pio-${{ matrix.esphome }}-${{ matrix.target }}-
+      - name: Install ESPHome
+        run: |
+          if [ "${{ matrix.esphome }}" = pinned ]; then pip install "esphome==${ESPHOME_PINNED}"; else pip install -U esphome; fi
+          esphome version
+      - run: ONLY="${{ matrix.target }}" tools/compile_examples.sh "$RUNNER_TEMP/work"
+      - name: Show log on failure
+        if: failure()
+        run: tail -60 "$RUNNER_TEMP/work/${{ matrix.target }}.log" || true

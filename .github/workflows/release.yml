@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Tag vX.Y.Z (matching custom_components/cc1101_rf_bridge/manifest.json) to publish a release:
+# secret-free firmware per target, the Home Assistant integration zip, checksums, and an ESP Web Tools install page.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+  contents: read
+
+env:
+  ESPHOME_PINNED: "2026.11.2"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          manifest="$(python3 -c "import json;print(json.load(open('custom_components/cc1101_rf_bridge/manifest.json'))['version'])")"
+          [ "$tag" = "$manifest" ] || { echo "::error::tag $tag does not match manifest version $manifest"; exit 1; }
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+  firmware:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [esp8266-d1-mini, esp32-devkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install "esphome==${ESPHOME_PINNED}"
+      - run: tools/build_release.sh "$RUNNER_TEMP/out" "${{ matrix.target }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.target }}
+          path: ${{ runner.temp }}/out/*.bin
+          if-no-files-found: error
+
+  package:
+    needs: [check, firmware]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: firmware-*
+          merge-multiple: true
+      - name: Home Assistant integration zip
+        run: (cd custom_components/cc1101_rf_bridge && zip -r -X "$GITHUB_WORKSPACE/dist/cc1101_rf_bridge.zip" . -x '__pycache__/*' '*/__pycache__/*')
+      - name: Checksums and ESP Web Tools site
+        run: |
+          (cd dist && sha256sum ./*.bin ./*.zip | sed 's# \./# #' > SHA256SUMS)
+          mkdir -p pages
+          cp site/index.html pages/
+          cp dist/*.factory.bin pages/
+          python3 tools/gen_manifests.py pages "${{ needs.check.outputs.version }}"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          src="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${GITHUB_REF_NAME}.tar.gz"
+          cat > notes.md <<NOTES
+          Firmware here is built **without secrets** (open provisioning access point, no OTA password; see
+          \`examples/packages/security_open.yaml\` for the trade-offs). Build it yourself with
+          \`security_secrets.yaml\` for anything beyond a trusted network.
+
+          - \`*.factory.bin\`: full image, flash at offset 0 (USB, or the web installer on the project's GitHub Pages site)
+          - \`*.ota.bin\`: for over-the-air updates
+          - \`cc1101_rf_bridge.zip\`: the Home Assistant integration (or install the repo through HACS as a custom repository)
+          - \`SHA256SUMS\`: checksums of all assets
+          - Corresponding source (GPL-3.0-or-later): ${src}
+
+          Built with ESPHome ${ESPHOME_PINNED}.
+          NOTES
+          sed -i 's/^          //' notes.md
+          flags=(); case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease);; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.bin dist/*.zip dist/SHA256SUMS \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md "${flags[@]}"
+
+  pages:
+    # Needs Pages enabled in the repository settings (Source: GitHub Actions); skipped quietly otherwise.
+    needs: package
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

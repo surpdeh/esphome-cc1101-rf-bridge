@@ -16,7 +16,7 @@ Goal: control Lucci-remote-compatible ceiling fans and RTS-compatible blinds fro
 | Real blinds, uc7216t fans, RX of real remotes | Not yet tested | Needs virtual-remote PROG pairing and DIP patterns |
 | Captive portal, real MQTT broker, web UI, OTA | Not yet tested | Board has only run without network |
 | 2 Home Assistant integration | **Done against a fake board** | `custom_components/cc1101_rf_bridge`, 42 tests, [HOME-ASSISTANT.md](HOME-ASSISTANT.md). Untested on a real HA, broker or blind; `hassfest`/HACS validation not run yet (item 3) |
-| 3 GitHub CI and release workflows | **Not started** | |
+| 3 GitHub CI and release workflows | **Written, not yet run on GitHub** | `ci.yml`, `release.yml`, Dependabot, REUSE, yamllint. Locally verified: yamllint, `reuse lint`, `actionlint`, host tests, `esphome config` for all examples, secret-free ESP8266 release build. Not yet run: pytest on py3.13, `hassfest`, HACS action, ESP32 release build, Pages deploy. Branch protection, issue/PR templates and CONTRIBUTING still to do |
 | 4 Install on the board with captive portal | **Not started** | |
 | 5 HA deployment and integration tests | **Not started** | |
 

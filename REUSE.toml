@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+version = 1
+SPDX-PackageName = "esphome-cc1101-rf-bridge"
+SPDX-PackageDownloadLocation = "https://github.com/surpdeh/esphome-cc1101-rf-bridge"
+
+# Files without an inline SPDX header (documentation, data, small config and test files).
+[[annotations]]
+path = ["**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "The esphome-cc1101-rf-bridge contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
