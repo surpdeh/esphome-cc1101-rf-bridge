@@ -76,8 +76,10 @@ Transmit requests (`tx/set`). `id` is a unique string chosen by HA and echoed in
 {"id":"a2","proto":"lucci_213280","params":{"remote_id":"0x46F3","button":"SPEED3"}}  // POWER LIGHT REVERSE SPEED1..6
 
 // RTS-compatible blind. HA supplies the counter; HA has already persisted it
-{"id":"a3","proto":"somfy_rts","params":{"address":"0xABCDEF","counter":1234,"command":"up","repeats":2}}  // up down my prog ...
+{"id":"a3","proto":"somfy_rts","params":{"address":"0xABCDEF","counter":1234,"command":"up","repeats":2}}  // up down my (alias stop) prog ...
 ```
+
+Optional `repeats`: for `lucci_uc7216t` the number of button frames (default 20, 1..60), followed by 3 fixed release frames; for `lucci_213280` the number of frames (default 15, 1..60); for `somfy_rts` the number of repeat frames after the first (default 2, 0..32; `prog` uses 16). Optional `key` (0..255) for `somfy_rts` overrides the default key byte. Names are case-sensitive and unknown fields are rejected. Exact rules: [tests/vectors/SCHEMA.md](../tests/vectors/SCHEMA.md).
 
 Received frame (`rx`):
 
@@ -85,7 +87,7 @@ Received frame (`rx`):
 {"proto":"lucci_uc7216t","params":{"dip":"0-0-0-1","button":"HI"},"rssi":-62,"ts_ms":123456789}
 ```
 
-The firmware validates every field (ranges, known protocol, known button) and rejects anything else with `ok:false`.
+The firmware validates every field and rejects anything else with `ok:false` and an `error` of `bad_params`, `unknown_protocol`, `unknown_button` (button or command name not in the protocol's table) or `out_of_range`; `busy` is added when the queue is full. Nothing is transmitted on error.
 
 ## 4. Message flows
 
