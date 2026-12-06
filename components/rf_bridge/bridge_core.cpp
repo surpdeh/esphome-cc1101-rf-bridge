@@ -127,6 +127,8 @@ bool RxDebounce::accept(uint32_t fp, uint32_t now_ms) {
 
 // ---- config validation ---------------------------------------------------------------------------------------
 
+bool freq_differs(float a, float b) { return (a > b ? a - b : b - a) > 0.001f; }
+
 bool freq_in_band(double mhz) {
   return (mhz >= 300.0 && mhz <= 348.0) || (mhz >= 387.0 && mhz <= 464.0) || (mhz >= 779.0 && mhz <= 928.0);
 }
@@ -350,6 +352,18 @@ size_t build_rx(char *buf, size_t cap, const Decoded &d, uint32_t ts_ms, bool ha
   return w.finish();
 }
 
+// ,"freq_mhz":{"<protocol>":f,...},"rx_freq_mhz":f
+static void freq_fields(Writer &w, const FreqPlan &f) {
+  w.raw(",\"freq_mhz\":{");
+  for (unsigned p = 1; p <= 3; p++) {
+    if (p > 1) w.ch(',');
+    w.key(protocol_name((Protocol) p));
+    w.num3(f.mhz[p - 1]);
+  }
+  w.raw("},\"rx_freq_mhz\":");
+  w.num3(f.rx);
+}
+
 static void info_fields(Writer &w, const InfoData &i) {
   w.raw("\"protocols\":[");
   for (unsigned p = 1; p <= 3; p++) {
@@ -357,10 +371,7 @@ static void info_fields(Writer &w, const InfoData &i) {
     w.str(protocol_name((Protocol) p));
   }
   w.ch(']');
-  if (i.has_freq) {
-    w.raw(",\"freq_mhz\":");
-    w.num3(i.freq_mhz);
-  }
+  if (i.has_freq) freq_fields(w, i.freq);
   if (i.has_power) {
     w.raw(",\"power_dbm\":");
     w.num3(i.power_dbm);
@@ -389,10 +400,7 @@ size_t build_config_result(char *buf, size_t cap, const char *id, ResErr err, co
   if (err == ResErr::ok) {
     w.raw("\"ok\":true");
     if (state) {
-      if (state->has_freq) {
-        w.raw(",\"freq_mhz\":");
-        w.num3(state->freq_mhz);
-      }
+      if (state->has_freq) freq_fields(w, state->freq);
       if (state->has_power) {
         w.raw(",\"power_dbm\":");
         w.num3(state->power_dbm);

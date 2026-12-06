@@ -26,7 +26,7 @@ rf_bridge:
   radio_id: radio          # optional: lets config/set change frequency and power
 ```
 
-A full working file (wiring, CC1101, transmitter/receiver settings) is [../../examples/compile-test-esp8266.yaml](../../examples/compile-test-esp8266.yaml).
+Full working files (wiring, CC1101, transmitter/receiver settings, runtime MQTT settings) are [../../examples/esp8266-d1-mini.yaml](../../examples/esp8266-d1-mini.yaml) and [../../examples/esp32-devkit.yaml](../../examples/esp32-devkit.yaml); setup is in [../../docs/CONFIGURATION.md](../../docs/CONFIGURATION.md).
 The transmitter must switch the CC1101 with `on_transmit: cc1101.begin_tx` and `on_complete: cc1101.begin_rx`, with `carrier_duty_percent: 100`.
 
 ## Options
@@ -35,7 +35,8 @@ The transmitter must switch the CC1101 with `on_transmit: cc1101.begin_tx` and `
 |---|---|---|
 | `transmitter_id` | required | the `remote_transmitter` to send with |
 | `receiver_id` | none | a `remote_receiver`; enables `rx` publishing. Use `idle: 5ms`, `filter: 100us`, `tolerance: 25%` |
-| `radio_id` | none | the `cc1101`; enables runtime `freq_mhz` / `power_dbm` and reports them in `info` (initial values are read from the YAML) |
+| `radio_id` | none | the `cc1101`; enables per-protocol frequencies, runtime `freq_mhz` / `power_dbm` and reports them in `info` (initial power is read from the YAML) |
+| `frequencies` | see right | needs `radio_id`. Carrier per protocol and for the receiver: `lucci_uc7216t` 433.98MHz, `lucci_213280` 433.98MHz, `somfy_rts` 433.42MHz, `rx` 433.98MHz (where the receiver listens between transmissions) |
 | `node` | the ESPHome name (`App.get_name()`, includes the MAC suffix if `name_add_mac_suffix` is set) | node level of the topics |
 | `topic_prefix` | `rfbridge` | first topic levels (may contain `/`) |
 | `max_queue` | 4 (1..8) | requests held at once, including the one being transmitted; a further request is answered `busy` |
@@ -52,7 +53,7 @@ Base: `<topic_prefix>/<node>` (default `rfbridge/<node>`).
 | Topic | Dir | QoS / retain | Payload |
 |---|---|---|---|
 | `<base>/status` | out | 1, retained | `online` (birth) / `offline` (last will) |
-| `<base>/info` | out | 1, retained | `{"version","protocols","freq_mhz"?,"power_dbm"?,"rx"?}`, published on every MQTT connect and after a successful `config/set` |
+| `<base>/info` | out | 1, retained | `{"version","protocols","freq_mhz"?:{<protocol>:MHz},"rx_freq_mhz"?,"power_dbm"?,"rx"?}`, published on every MQTT connect and after a successful `config/set` |
 | `<base>/tx/set` | in | 1 | transmit request |
 | `<base>/tx/result` | out | 1, not retained | `{"id","ok":true,"frames":N,"ms":M}` when the sequence has been sent, or `{"id","ok":false,"error":...}` |
 | `<base>/rx` | out | 0, not retained | `{"proto","params":{...},"ts_ms"}` |
@@ -66,9 +67,19 @@ last frame (queue waiting time is not included).
 
 `config/set`: `rx:false` mutes `rx` publishing (the receiver keeps running); `freq_mhz` (300-348, 387-464, 779-928) and `power_dbm` (-30..11)
 call the `cc1101` component's runtime setters (`set_frequency`, `set_output_power`). They need `radio_id`, are refused with `busy` while a
-transmission is queued, and are not persisted: a reboot returns to the YAML values. Without `radio_id` they answer `unsupported`. The firmware does not switch frequency per protocol:
-the radio stays on the YAML frequency (433.92 MHz for the fans; RTS-compatible blinds nominally use 433.42 MHz, so a bridge for both needs
-`freq_mhz` changed through `config/set` between requests, or a frequency between the two if the receivers tolerate it; to be settled on the bench).
+transmission is queued, and are not persisted: a reboot returns to the YAML values. `freq_mhz` here is one number: it sets the carrier of
+every protocol and of the receiver at once (a bench override). Without `radio_id` they answer `unsupported`.
+
+## Frequency per protocol
+
+The three protocols use different carriers (RTS-compatible blinds 433.42 MHz; the Lucci remotes about 433.98 MHz in the owner's proof of
+concept, a 433.92 MHz test frame also decoded in the spike). With `radio_id`, the radio is tuned to the `rx` frequency at start, and the
+component retunes it **once per request**, before the first frame, only if the protocol's frequency differs from the current one
+(1 kHz resolution). After the request, if nothing else is queued and a receiver is configured, it retunes back to `rx`; otherwise it
+stays where it is. The `cc1101` setter goes through IDLE, writes FREQ, and returns to RX with calibration; `begin_tx` / `begin_rx` then
+run around every frame as before. Consequence: while the bridge listens on `rx`, it cannot hear remotes on the other carrier (the 203 kHz
+filter is narrower than the 560 kHz spacing). Not yet verified on hardware: that the retune settles in time, and that the blinds and fans
+respond at these exact frequencies.
 
 ## Availability: will and birth messages
 
@@ -133,5 +144,5 @@ Transmit power defaults low in the examples; check your country's rules for 433 
 * `remote_transmitter` bit-bangs the pulses on ESP8266, so timing jitter is about 6 us (measured in the spike) and a frame blocks the loop for its whole duration.
 * `cc1101.begin_tx` / `begin_rx` run around every frame (the transmitter triggers them per `send`), adding a short radio recalibration
   between frames; whether receivers tolerate that for every model is to be confirmed on the bench.
-* RX of real remotes has not yet been verified with hardware.
+* RX of real remotes has not yet been verified with hardware, nor the per-protocol retune.
 * Frequency and power changes at runtime depend on the `cc1101` component's setters and are not persisted.

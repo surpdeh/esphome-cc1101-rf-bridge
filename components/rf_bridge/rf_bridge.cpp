@@ -52,6 +52,9 @@ void RFBridge::setup() {
       },
       1);
 
+  // Listen on the receive frequency from the start (the YAML frequency may differ).
+  this->retune_(this->plan_.rx);
+
   // Keep the transmitter's pulse vector at its final size, so no frame ever reallocates it.
   auto call = this->tx_->transmit();
   call.get_data()->reserve(rfb::kMaxFramePulses);
@@ -83,7 +86,7 @@ bool RFBridge::publish_(const std::string &topic, const char *text, size_t len, 
 void RFBridge::fill_info_(rfb::InfoData *i) const {
   i->version = VERSION;
   i->has_freq = i->has_power = this->radio_ != nullptr;
-  i->freq_mhz = this->freq_mhz_;
+  i->freq = this->plan_;
   i->power_dbm = this->power_dbm_;
   i->has_rx = this->has_rx_;
   i->rx_enabled = this->rx_enabled_ && this->has_rx_;
@@ -92,7 +95,7 @@ void RFBridge::fill_info_(rfb::InfoData *i) const {
 void RFBridge::publish_info_() {
   rfb::InfoData i;
   this->fill_info_(&i);
-  char buf[256];
+  char buf[320];
   const size_t n = rfb::build_info(buf, sizeof buf, i);
   if (!this->publish_(this->t_info_, buf, n, 1, true)) ESP_LOGW(TAG, "info not published");
 }
@@ -160,9 +163,8 @@ void RFBridge::handle_config_(const char *payload, size_t len) {
       }
 #ifdef RF_BRIDGE_HAS_RADIO
       if (err == rfb::ResErr::ok && cp.set_freq) {
-        this->freq_mhz_ = cp.freq_mhz;
-        this->radio_->set_frequency(cp.freq_mhz * 1e6f);
-        this->radio_->set_output_power(this->power_dbm_);  // the PA table depends on the band
+        this->plan_.set_all(cp.freq_mhz);  // one frequency for every protocol and the receiver until reboot
+        this->retune_(cp.freq_mhz);
       }
       if (err == rfb::ResErr::ok && cp.set_power) {
         this->power_dbm_ = cp.power_dbm;
@@ -184,9 +186,21 @@ void RFBridge::handle_config_(const char *payload, size_t len) {
   this->publish_(this->t_cfg_result_, buf, n, 1, false);
 }
 
+void RFBridge::retune_(float mhz) {
+#ifdef RF_BRIDGE_HAS_RADIO
+  if (this->radio_ == nullptr || !this->tuner_.retune_to(mhz)) return;
+  ESP_LOGD(TAG, "retune to %.3f MHz", mhz);
+  this->radio_->set_frequency(mhz * 1e6f);  // idle, write FREQ, back to RX (calibrates)
+  this->radio_->set_output_power(this->power_dbm_);  // the PA table depends on the band
+#endif
+}
+
 void RFBridge::send_one_frame_() {
   rfb::pulse_t buf[rfb::kMaxFramePulses];
   size_t n = 0;
+  // Once per request: tune to the protocol's carrier before its first frame (a no-op if already there).
+  const rfb::Protocol next = this->core_.next_protocol();
+  if (next != rfb::Protocol::none) this->retune_(this->plan_.for_protocol(next));
   if (!this->core_.tick(millis(), buf, rfb::kMaxFramePulses, &n)) return;
   auto call = this->tx_->transmit();
   remote_base::RemoteTransmitData *data = call.get_data();
@@ -200,7 +214,11 @@ void RFBridge::send_one_frame_() {
   call.set_send_wait(0);
   call.perform();  // blocks for the duration of this one frame (bit-banged on ESP8266)
   rfb::TxResult r;
-  if (this->core_.frame_sent(millis(), &r)) this->publish_tx_result_(r.id, true, rfb::ResErr::ok, r.frames, r.ms);
+  if (this->core_.frame_sent(millis(), &r)) {
+    // Back to the receive frequency, but only when nothing else is queued (the next request retunes if needed).
+    if (!this->core_.has_work() && this->has_rx_ && this->rx_enabled_) this->retune_(this->plan_.rx);
+    this->publish_tx_result_(r.id, true, rfb::ResErr::ok, r.frames, r.ms);
+  }
 }
 
 bool RFBridge::tx_quiet_(uint32_t now) const {

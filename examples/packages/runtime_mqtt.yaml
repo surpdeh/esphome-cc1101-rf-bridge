@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ESPHome package: MQTT broker settings entered at run time (web UI), not compiled in.
+#
+# Use it from a configuration with:
+#   packages:
+#     mqtt: !include packages/runtime_mqtt.yaml
+# and define the substitution `name` (the node name; topics become rfbridge/<name>/...).
+# The configuration must also contain `web_server:` (that is where you type the settings; see the examples) and `wifi:`.
+#
+# What it does
+#   * Adds four config entities: "MQTT broker host", "MQTT port", "MQTT username", "MQTT password" (masked in the UI).
+#     Values are stored in flash (restore_value) and survive reboots and OTA updates. They are NOT part of the
+#     firmware image, so one binary can be shared without credentials.
+#   * The MQTT client starts disabled. It is enabled only when a broker host is set AND Wi-Fi is up, so a board with
+#     no settings never retries a bogus broker, and `reboot_timeout` is 0 (never reboot because MQTT is unreachable).
+#   * Changing any entity applies all four values 3 s after the last change and reconnects. Clearing the host
+#     disconnects and stops MQTT.
+#   * "MQTT connected" binary sensor for the web UI.
+#
+# Limits: the settings are stored unencrypted in flash and anyone who can open the web UI (and, if no `auth:` is set,
+# anyone on your network) can overwrite them. The password is masked in the UI and in the web API, but it is still
+# readable by anyone with physical access and a serial/flash dump. Use a dedicated broker user limited to `rfbridge/#`.
+#
+# Fallback: packages/secrets_mqtt.yaml compiles the broker settings in from secrets.yaml instead.
+
+mqtt:
+  id: mqtt_client
+  broker: "0.0.0.0"       # placeholder; replaced from the entities below before the first connect
+  enable_on_boot: false   # connect only after the saved settings were applied and Wi-Fi is up
+  reboot_timeout: 0s      # never reboot because the broker is missing or unreachable
+  discovery: false        # Home Assistant gets its entities from the cc1101_rf_bridge integration
+  log_topic: null         # keep logs off the broker
+  topic_prefix: rfbridge/${name}
+
+globals:
+  - id: mqtt_dirty        # settings changed (or just booted) and not applied yet
+    type: bool
+    initial_value: 'true'
+  - id: mqtt_changed_ms   # time of the last change, for the 3 s settle time
+    type: uint32_t
+    initial_value: '0'
+  - id: mqtt_enable_ms    # reconnect not before this time (0 = none pending); lets the old connection close first
+    type: uint32_t
+    initial_value: '0'
+
+esphome:
+  on_boot:
+    # After the text/number entities restored their saved values (setup priority) the interval below applies them.
+    priority: -100
+    then:
+      - lambda: |-
+          id(mqtt_dirty) = true;
+          id(mqtt_changed_ms) = 0;
+
+text:
+  - platform: template
+    name: "MQTT broker host"
+    id: txt_mqtt_host
+    optimistic: true
+    restore_value: true
+    mode: text
+    min_length: 0
+    max_length: 64
+    entity_category: config
+    set_action:
+      - lambda: 'id(mqtt_dirty) = true; id(mqtt_changed_ms) = millis();'
+  - platform: template
+    name: "MQTT username"
+    id: txt_mqtt_user
+    optimistic: true
+    restore_value: true
+    mode: text
+    min_length: 0
+    max_length: 32
+    entity_category: config
+    set_action:
+      - lambda: 'id(mqtt_dirty) = true; id(mqtt_changed_ms) = millis();'
+  - platform: template
+    name: "MQTT password"
+    id: txt_mqtt_pass
+    optimistic: true
+    restore_value: true
+    mode: password
+    min_length: 0
+    max_length: 64
+    entity_category: config
+    set_action:
+      - lambda: 'id(mqtt_dirty) = true; id(mqtt_changed_ms) = millis();'
+
+number:
+  - platform: template
+    name: "MQTT port"
+    id: num_mqtt_port
+    optimistic: true
+    restore_value: true
+    initial_value: 1883
+    min_value: 1
+    max_value: 65535
+    step: 1
+    mode: box
+    entity_category: config
+    set_action:
+      - lambda: 'id(mqtt_dirty) = true; id(mqtt_changed_ms) = millis();'
+
+binary_sensor:
+  - platform: template
+    name: "MQTT connected"
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: 'return id(mqtt_client).is_connected();'
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          // 1. apply changed settings once they stopped changing
+          if (id(mqtt_dirty) && (id(mqtt_changed_ms) == 0 || (uint32_t)(now - id(mqtt_changed_ms)) >= 3000)) {
+            id(mqtt_dirty) = false;
+            const std::string &host = id(txt_mqtt_host).state;
+            id(mqtt_client).disable();  // no-op if already disabled; drops an existing connection
+            if (host.empty()) {
+              ESP_LOGW("mqtt_cfg", "no MQTT broker host set: MQTT stays off (set it in the web UI)");
+              id(mqtt_enable_ms) = 0;
+            } else {
+              id(mqtt_client).set_broker_address(host);
+              id(mqtt_client).set_broker_port((uint16_t) id(num_mqtt_port).state);
+              id(mqtt_client).set_username(id(txt_mqtt_user).state);
+              id(mqtt_client).set_password(id(txt_mqtt_pass).state);
+              ESP_LOGI("mqtt_cfg", "MQTT settings applied: host '%s' port %u user '%s' (password %s)", host.c_str(),
+                       (unsigned) id(num_mqtt_port).state, id(txt_mqtt_user).state.c_str(),
+                       id(txt_mqtt_pass).state.empty() ? "empty" : "set");
+              id(mqtt_enable_ms) = now + 1000;
+              if (id(mqtt_enable_ms) == 0) id(mqtt_enable_ms) = 1;
+            }
+          }
+          // 2. connect when Wi-Fi is up (enable() does nothing if MQTT is already enabled)
+          if (id(mqtt_enable_ms) != 0 && (int32_t)(now - id(mqtt_enable_ms)) >= 0 &&
+              wifi::global_wifi_component->is_connected()) {
+            id(mqtt_client).enable();
+          }

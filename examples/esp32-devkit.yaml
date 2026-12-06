@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ESP32 DevKit (ESP32-WROOM, esp-idf framework) + CC1101 module, 433 MHz. Same as esp8266-d1-mini.yaml except the
+# board and pins. The ESP8266 is the main, smaller target; this one is for people who already have an ESP32.
+# Build:  cp secrets.example.yaml secrets.yaml   (edit it), then   esphome run esp32-devkit.yaml
+# Setup and wiring: ../docs/CONFIGURATION.md
+#
+# Wiring (3.3 V ONLY, the CC1101 is not 5 V tolerant). Standard VSPI pins plus two free GPIOs:
+#   CC1101 SCK  -> GPIO18           CC1101 CSN  -> GPIO5
+#   CC1101 SI   -> GPIO23 (MOSI)    CC1101 GDO0 -> GPIO25  transmit data (to the radio)
+#   CC1101 SO   -> GPIO19 (MISO)    CC1101 GDO2 -> GPIO26  receive data (from the radio)
+#   CC1101 VCC  -> 3V3, GND -> GND
+#
+# Compiles; not tested on hardware yet (see ../README.md).
+
+substitutions:
+  name: rfbridge          # node name: MQTT topics are rfbridge/<name>/..., add a number per board if you have several
+  tx_power: "-10"         # dBm, -30..11. Keep it LOW: check the 433 MHz rules of your country before raising it.
+
+esphome:
+  name: ${name}
+  name_add_mac_suffix: false
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+external_components:
+  # This copy of the repository:
+  - source:
+      type: local
+      path: ../components
+    components: [rf_bridge]
+  # Or a released version (pin a tag; replace vX.Y.Z):
+  # - source: github://surpdeh/esphome-cc1101-rf-bridge@vX.Y.Z
+  #   components: [rf_bridge]
+
+packages:
+  # MQTT broker entered in the web UI after the first boot (default), or compiled in: packages/secrets_mqtt.yaml
+  mqtt: !include packages/runtime_mqtt.yaml
+  # Passwords from secrets.yaml (recommended), or for a shared secret-free binary: packages/security_open.yaml
+  security: !include packages/security_secrets.yaml
+
+wifi:
+  # No ssid/password here: the board starts its own access point "${name}" with a captive portal; choose your
+  # network there and it is stored in flash. If the saved network is unreachable the access point comes back.
+  # To compile Wi-Fi in instead: ssid: !secret wifi_ssid  /  password: !secret wifi_password
+  ap:
+    ssid: ${name}
+    ap_timeout: 90s
+
+captive_portal:
+
+web_server:
+  port: 80
+  # Version 2 (default): about 13 kB less flash than version 3 on the ESP8266, same static RAM. Both load their
+  # JavaScript from the internet by the browser (not the board); `local: true` embeds it (needs much more flash).
+  version: 2
+
+spi:
+  clk_pin: GPIO18
+  miso_pin: GPIO19
+  mosi_pin: GPIO23
+
+cc1101:
+  id: radio
+  cs_pin: GPIO5
+  frequency: 433.98MHz          # initial value; rf_bridge retunes per protocol (see `frequencies` below)
+  modulation_type: ASK/OOK
+  output_power: ${tx_power}
+  symbol_rate: 5000
+  filter_bandwidth: 203kHz
+
+remote_transmitter:
+  id: rf_tx
+  pin: GPIO25                   # GDO0
+  carrier_duty_percent: 100
+  on_transmit:
+    then:
+      - cc1101.begin_tx: radio
+  on_complete:
+    then:
+      - cc1101.begin_rx: radio
+
+remote_receiver:                # optional: lets the bridge report button presses of the real remotes
+  id: rf_rx
+  pin: GPIO26                   # GDO2
+  tolerance: 25%
+  filter: 100us
+  idle: 5ms
+  buffer_size: 4kb
+
+rf_bridge:
+  id: bridge
+  transmitter_id: rf_tx
+  receiver_id: rf_rx
+  radio_id: radio
+  # Carrier per protocol; shown are the defaults. The receiver listens on `rx` between transmissions, so it hears
+  # only the remotes on that frequency (the default hears the Lucci remotes, not RTS remotes).
+  frequencies:
+    lucci_uc7216t: 433.98MHz
+    lucci_213280: 433.98MHz
+    somfy_rts: 433.42MHz
+    rx: 433.98MHz
+
+# Diagnostics, published to MQTT as rfbridge/<name>/sensor/<id>/state every 60 s
+sensor:
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+  - platform: wifi_signal
+    name: "Wi-Fi signal"
+    update_interval: 60s
+  - platform: debug
+    free:
+      name: "Free heap"
+    block:
+      name: "Largest free heap block"
+    loop_time:
+      name: "Loop time"
+
+debug:
+  update_interval: 60s

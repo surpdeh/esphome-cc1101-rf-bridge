@@ -60,12 +60,12 @@ Base topic: `rfbridge/<node>` where `<node>` is the device name chosen when flas
 | Topic | Direction | Retained | Payload |
 |---|---|---|---|
 | `rfbridge/<node>/status` | fw → HA | yes (LWT) | `online` / `offline` |
-| `rfbridge/<node>/info` | fw → HA | yes | `{"version":"0.1.0","protocols":["lucci_uc7216t","lucci_213280","somfy_rts"],"freq_mhz":433.92,"power_dbm":-20,"rx":true}` (`freq_mhz`/`power_dbm` only if the component knows the radio, `rx` only if a receiver is configured; republished after a `config/set`) |
+| `rfbridge/<node>/info` | fw → HA | yes | `{"version":"0.1.0","protocols":["lucci_uc7216t","lucci_213280","somfy_rts"],"freq_mhz":{"lucci_uc7216t":433.98,"lucci_213280":433.98,"somfy_rts":433.42},"rx_freq_mhz":433.98,"power_dbm":-20,"rx":true}` (`freq_mhz`/`rx_freq_mhz`/`power_dbm` only if the component knows the radio, `rx` only if a receiver is configured; republished after a `config/set`) |
 | `rfbridge/<node>/tx/set` | HA → fw | no (QoS 1) | transmit request (below) |
 | `rfbridge/<node>/tx/result` | fw → HA | no | `{"id":"…","ok":true,"frames":3,"ms":420}` or `{"id":"…","ok":false,"error":"busy"}` |
 | `rfbridge/<node>/rx` | fw → HA | no | decoded frame from a real remote (below). Used for state tracking and "learn" |
-| `rfbridge/<node>/config/set` | HA → fw | no (QoS 1) | `{"id":"c1","rx":true,"freq_mhz":433.42,"power_dbm":-10}`: runtime settings (all keys optional but at least one; `id` optional; not persisted, a reboot restores the YAML values) |
-| `rfbridge/<node>/config/result` | fw → HA | no | `{"id":"c1","ok":true,"freq_mhz":433.42,"power_dbm":-10,"rx":true}` or `{"id":"c1","ok":false,"error":"unsupported"}` |
+| `rfbridge/<node>/config/set` | HA → fw | no (QoS 1) | `{"id":"c1","rx":true,"freq_mhz":433.42,"power_dbm":-10}` (`freq_mhz` is a single number applied to all protocols and the receiver): runtime settings (all keys optional but at least one; `id` optional; not persisted, a reboot restores the YAML values) |
+| `rfbridge/<node>/config/result` | fw → HA | no | `{"id":"c1","ok":true,"freq_mhz":{...as in info},"rx_freq_mhz":433.42,"power_dbm":-10,"rx":true}` or `{"id":"c1","ok":false,"error":"unsupported"}` |
 
 Transmit requests (`tx/set`). `id` is a unique string chosen by HA and echoed in the result.
 
@@ -192,11 +192,11 @@ sequenceDiagram
 
 | Protocol | Frequency | Frame |
 |---|---|---|
-| `lucci_uc7216t` | 433 MHz band (confirm per remote) | sync pulse, 12 bits: `1 AAAA 0 BBBBBB` (4 DIP bits, one-hot button), unit T≈337 µs, bit 0 = 2T low + 1T high, bit 1 = 1T low + 2T high, ~35T gap, repeated ~20 times |
-| `lucci_213280` | 433 MHz band (confirm per remote) | sync pulse, 24 bits: 16-bit remote ID + 8-bit button code, T≈350 µs, ~10.5 ms gap, repeated ~15 times |
+| `lucci_uc7216t` | 433.98 MHz (default, configurable; confirm per remote) | sync pulse, 12 bits: `1 AAAA 0 BBBBBB` (4 DIP bits, one-hot button), unit T≈337 µs, bit 0 = 2T low + 1T high, bit 1 = 1T low + 2T high, ~35T gap, repeated ~20 times |
+| `lucci_213280` | 433.98 MHz (default, configurable; confirm per remote) | sync pulse, 24 bits: 16-bit remote ID + 8-bit button code, T≈350 µs, ~10.5 ms gap, repeated ~15 times |
 | `somfy_rts` | 433.42 MHz | wakeup, hardware sync, software sync, 56 Manchester bits at 640 µs half-bit: key, command+checksum, 16-bit rolling counter, 24-bit address; bytes XOR-scrambled; repeat frames while the button is held |
 
-All three are OOK, so the CC1101 runs in async serial mode with the data on GDO0 (TX) and GDO2 (RX).
+All three are OOK, so the CC1101 runs in async serial mode with the data on GDO0 (TX) and GDO2 (RX). The firmware retunes the radio once per request to the protocol's carrier (`frequencies:` option of `rf_bridge`) and back to the receive frequency when idle.
 
 ## 6. Software module architecture
 

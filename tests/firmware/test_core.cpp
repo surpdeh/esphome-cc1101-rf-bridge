@@ -245,30 +245,32 @@ static void test_json() {
   InfoData i;
   i.version = "0.1.0";
   i.has_freq = true;
-  i.freq_mhz = 433.92f;
+  i.freq.set_all(433.92f);
+  i.freq.mhz[2] = 433.42f;
   i.has_power = true;
   i.power_dbm = -20;
   i.has_rx = true;
   i.rx_enabled = true;
   build_info(b, sizeof b, i);
   CHECK_STR(b,
-            "{\"version\":\"0.1.0\",\"protocols\":[\"lucci_uc7216t\",\"lucci_213280\",\"somfy_rts\"],\"freq_mhz\":433.92,"
-            "\"power_dbm\":-20,\"rx\":true}");
+            "{\"version\":\"0.1.0\",\"protocols\":[\"lucci_uc7216t\",\"lucci_213280\",\"somfy_rts\"],\"freq_mhz\":{\"lucci_uc7216t\":433.92,"
+            "\"lucci_213280\":433.92,\"somfy_rts\":433.42},\"rx_freq_mhz\":433.92,\"power_dbm\":-20,\"rx\":true}");
   emit("info", "", b);
   InfoData i2;
   i2.version = "x\"y";
   build_info(b, sizeof b, i2);
   CHECK_STR(b, "{\"version\":\"x\\\"y\",\"protocols\":[\"lucci_uc7216t\",\"lucci_213280\",\"somfy_rts\"]}");
   emit("info", "", b);
-  i.freq_mhz = 433.42f;
+  i.freq.set_all(433.42f);
   i.power_dbm = -7.5f;
   build_info(b, sizeof b, i);
-  CHECK(strstr(b, "\"freq_mhz\":433.42,") && strstr(b, "\"power_dbm\":-7.5,"), "num3: %s", b);
+  CHECK(strstr(b, "\"somfy_rts\":433.42},\"rx_freq_mhz\":433.42,") && strstr(b, "\"power_dbm\":-7.5,"), "num3: %s", b);
   emit("info", "", b);
 
   // config result
   build_config_result(b, sizeof b, "c1", ResErr::ok, &i);
-  CHECK_STR(b, "{\"id\":\"c1\",\"ok\":true,\"freq_mhz\":433.42,\"power_dbm\":-7.5,\"rx\":true}");
+  CHECK_STR(b, "{\"id\":\"c1\",\"ok\":true,\"freq_mhz\":{\"lucci_uc7216t\":433.42,\"lucci_213280\":433.42,"
+            "\"somfy_rts\":433.42},\"rx_freq_mhz\":433.42,\"power_dbm\":-7.5,\"rx\":true}");
   emit("cfg", "c1", b);
   build_config_result(b, sizeof b, nullptr, ResErr::unsupported, nullptr);
   CHECK_STR(b, "{\"ok\":false,\"error\":\"unsupported\"}");
@@ -420,6 +422,95 @@ static void report_sizes() {
   CHECK(sizeof(BridgeCore) < 1000, "BridgeCore grew: %zu", sizeof(BridgeCore));
 }
 
+// ---- frequency per protocol ------------------------------------------------------------------------------------
+// Mirrors RFBridge::send_one_frame_(): retune once before the first frame of a request, and back to the receive
+// frequency only when the queue has run empty.
+static unsigned run_sim(BridgeCore &c, const FreqPlan &plan, FreqTracker &tr, bool rx_on, float seen[16]) {
+  unsigned retunes = 0;
+  pulse_t buf[kMaxFramePulses];
+  size_t n;
+  uint32_t now = 0;
+  for (unsigned guard = 0; c.has_work() && guard < 1000; guard++) {
+    Protocol next = c.next_protocol();
+    if (next != Protocol::none && tr.retune_to(plan.for_protocol(next))) seen[retunes++] = tr.current();
+    if (!c.tick(now, buf, kMaxFramePulses, &n)) break;
+    TxResult r;
+    now += 30;
+    if (c.frame_sent(now, &r) && !c.has_work() && rx_on && tr.retune_to(plan.rx)) seen[retunes++] = tr.current();
+  }
+  return retunes;
+}
+
+static void test_freq() {
+  FreqPlan plan;
+  CHECK(plan.for_protocol(Protocol::somfy_rts) > 433.41f && plan.for_protocol(Protocol::somfy_rts) < 433.43f, "rts default");
+  CHECK(plan.for_protocol(Protocol::lucci_213280) > 433.97f && plan.for_protocol(Protocol::lucci_213280) < 433.99f, "lucci default");
+  CHECK(plan.for_protocol(Protocol::none) == plan.rx, "none -> rx");
+  CHECK(!freq_differs(433.42f, 433.4204f) && freq_differs(433.42f, 433.43f), "freq_differs 1 kHz");
+  plan.set_all(433.92f);
+  CHECK(plan.mhz[0] == 433.92f && plan.mhz[2] == 433.92f && plan.rx == 433.92f, "set_all");
+  plan = FreqPlan();
+
+  {  // the glue publishes info into a 320-byte buffer: the largest realistic info must fit
+    InfoData i;
+    i.version = "0.1.0";
+    i.has_freq = i.has_power = i.has_rx = i.rx_enabled = true;
+    i.freq.mhz[0] = i.freq.mhz[1] = i.freq.mhz[2] = i.freq.rx = 928.123f;
+    i.power_dbm = -30.5f;
+    char b[320];
+    size_t n = build_info(b, sizeof b, i);
+    CHECK(n > 0 && n < 280, "info size %zu", n);
+  }
+
+  float seen[16];
+  // uc, uc, rts, rx on: no retune for the Lucci pair (radio starts on rx = Lucci), one to RTS, one back
+  {
+    BridgeCore c;
+    FreqTracker tr;
+    tr.set_current(plan.rx);
+    CHECK(c.next_protocol() == Protocol::none, "empty queue");
+    c.enqueue("a", uc(1));
+    c.enqueue("b", uc(1));
+    c.enqueue("c", rts(0));
+    CHECK(c.next_protocol() == Protocol::lucci_uc7216t, "next is uc");
+    unsigned n = run_sim(c, plan, tr, true, seen);
+    CHECK(n == 1 + 1 && seen[0] == plan.mhz[2] && seen[1] == plan.rx, "uc,uc,rts: %u retunes", n);
+  }
+  // rts, rts, 213: one to RTS, one to Lucci, nothing back (rx = Lucci already there)
+  {
+    BridgeCore c;
+    FreqTracker tr;
+    tr.set_current(plan.rx);
+    c.enqueue("a", rts(0));
+    c.enqueue("b", rts(0));
+    c.enqueue("c", t213(1));
+    unsigned n = run_sim(c, plan, tr, true, seen);
+    CHECK(n == 2 && seen[0] == plan.mhz[2] && seen[1] == plan.mhz[1], "rts,rts,213: %u retunes", n);
+  }
+  // without a receiver the radio stays on the last transmit frequency
+  {
+    BridgeCore c;
+    FreqTracker tr;
+    tr.set_current(plan.rx);
+    c.enqueue("a", rts(0));
+    unsigned n = run_sim(c, plan, tr, false, seen);
+    CHECK(n == 1 && tr.current() == plan.mhz[2], "no rx: stays on RTS");
+    c.enqueue("b", rts(0));
+    CHECK(run_sim(c, plan, tr, false, seen) == 0, "no second retune");
+  }
+  // one frequency for everything: never retunes
+  {
+    BridgeCore c;
+    FreqPlan one;
+    one.set_all(433.92f);
+    FreqTracker tr;
+    tr.set_current(433.92f);
+    c.enqueue("a", rts(0));
+    c.enqueue("b", uc(1));
+    CHECK(run_sim(c, one, tr, true, seen) == 0, "single frequency: no retune");
+  }
+}
+
 int main(int argc, char **argv) {
   g_emit = argc > 1 && strcmp(argv[1], "--emit") == 0;
   struct {
@@ -432,6 +523,7 @@ int main(int argc, char **argv) {
                {"rx json and drop reasons", test_rx_json},
                {"rx debounce", test_debounce},
                {"config validation", test_config},
+               {"frequency per protocol", test_freq},
                {"static sizes", report_sizes}};
   FILE *out = g_emit ? stderr : stdout;  // keep stdout clean for the JSON lines in --emit mode
   for (auto &t : tests) {

@@ -29,6 +29,39 @@ enum class ResErr : uint8_t {
 const char *res_err_name(ResErr e);
 ResErr res_err_from(Err e);
 
+// ---- radio frequency per protocol -------------------------------------------------------------------------------
+
+// Carrier of each protocol and of the receiver (MHz). The three protocols use different carriers (RTS 433.42, the
+// Lucci remotes about 433.98), so the glue retunes the CC1101 once per request, not per frame.
+struct FreqPlan {
+  float mhz[3];  // indexed by Protocol - 1: lucci_uc7216t, lucci_213280, somfy_rts
+  float rx;      // the receiver listens here whenever no request is being sent
+  FreqPlan() : mhz{433.98f, 433.98f, 433.42f}, rx(433.98f) {}
+  float for_protocol(Protocol p) const {
+    return (p >= Protocol::lucci_uc7216t && p <= Protocol::somfy_rts) ? mhz[(int) p - 1] : rx;
+  }
+  void set_all(float f) { mhz[0] = mhz[1] = mhz[2] = rx = f; }
+};
+bool freq_differs(float a, float b);  // true if they differ by more than 1 kHz
+
+// Remembers where the radio is tuned so a retune (idle, write FREQ, calibrate: a few ms) only happens when needed.
+class FreqTracker {
+ public:
+  // True if the radio must be retuned to reach mhz (and records it as the new current frequency).
+  bool retune_to(float mhz) {
+    if (known_ && !freq_differs(cur_, mhz)) return false;
+    cur_ = mhz;
+    known_ = true;
+    return true;
+  }
+  void set_current(float mhz) { cur_ = mhz; known_ = true; }
+  float current() const { return cur_; }
+
+ private:
+  float cur_ = 0;
+  bool known_ = false;
+};
+
 // Completed transmit sequence.
 struct TxResult {
   char id[kMaxIdLen + 1];
@@ -49,6 +82,8 @@ class BridgeCore {
   ResErr enqueue(const char *id, const TxParams &p);
   uint8_t pending() const { return count_; }  // queued + active
   bool active() const { return active_; }
+  // Protocol of the request tick() would start next (Protocol::none if the queue is empty or a request is active).
+  Protocol next_protocol() const { return (!active_ && count_ > 0) ? slots_[head_].params.proto : Protocol::none; }
   bool has_work() const { return count_ > 0; }
   // Starts the next request if none is active and produces exactly one frame. False if there is nothing to send, a
   // frame is still waiting for frame_sent(), or cap < kMaxFramePulses.
@@ -128,7 +163,7 @@ size_t build_rx(char *buf, size_t cap, const Decoded &d, uint32_t ts_ms, bool ha
 struct InfoData {
   const char *version = "";
   bool has_freq = false;
-  float freq_mhz = 0;
+  FreqPlan freq;
   bool has_power = false;
   float power_dbm = 0;
   bool rx_enabled = false;

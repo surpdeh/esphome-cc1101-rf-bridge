@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ESPHome package for a SHARED PRE-BUILT binary that contains no secrets: open provisioning access point, no OTA
+# password, no web UI login. Use it INSTEAD of packages/security_secrets.yaml.
+#
+# Honest trade-offs (do not use on an untrusted network):
+#   * The fallback access point has no password. It is only up while the board has no working Wi-Fi (first boot, or
+#     after the saved network disappeared). Anyone within radio range during that window can join and enter Wi-Fi
+#     credentials, and can read/overwrite the MQTT settings in the web UI. Provision with no strangers nearby.
+#   * Once on your network, anyone on that network can open the web UI (change MQTT settings, press buttons) and
+#     upload new firmware over OTA. The MQTT password is masked in the UI, but this is only LAN-level security.
+#   * Mitigations: put the board on a trusted/IoT VLAN, and as soon as you can, build the firmware yourself with
+#     packages/security_secrets.yaml and flash it over OTA.
+wifi:
+  ap: {}      # open access point (no password)
+
+ota:
+  - platform: esphome

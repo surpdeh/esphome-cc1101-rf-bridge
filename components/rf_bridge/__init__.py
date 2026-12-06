@@ -25,6 +25,11 @@ CONF_RADIO_ID = "radio_id"
 CONF_TRANSMITTER_ID = remote_base.CONF_TRANSMITTER_ID
 CONF_RECEIVER_ID = remote_base.CONF_RECEIVER_ID
 CONF_TOPIC = "topic"
+CONF_FREQUENCIES = "frequencies"
+CONF_RX = "rx"
+CONF_LUCCI_UC7216T = "lucci_uc7216t"
+CONF_LUCCI_213280 = "lucci_213280"
+CONF_SOMFY_RTS = "somfy_rts"
 
 MAX_QUEUE_LIMIT = 8  # kMaxQueue in bridge_core.h
 
@@ -46,12 +51,30 @@ def _node_name(value):
     return value
 
 
+def _freq_key(name, default):
+    return cv.Optional(name, default=default), cv.All(cv.frequency, cv.Range(min=300e6, max=928e6))
+
+
+# Carriers in MHz. RTS-compatible blinds use 433.42; the Lucci remotes were seen near 433.98 (the receiver tolerates
+# some offset, measure yours). `rx` is where the receiver listens between transmissions.
+FREQUENCIES_SCHEMA = cv.Schema(
+    dict(
+        [
+            _freq_key(CONF_LUCCI_UC7216T, "433.98MHz"),
+            _freq_key(CONF_LUCCI_213280, "433.98MHz"),
+            _freq_key(CONF_SOMFY_RTS, "433.42MHz"),
+            _freq_key(CONF_RX, "433.98MHz"),
+        ]
+    )
+)
+
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(RFBridge),
         cv.Required(CONF_TRANSMITTER_ID): cv.use_id(remote_base.RemoteTransmitterBase),
         cv.Optional(CONF_RECEIVER_ID): cv.use_id(remote_base.RemoteReceiverBase),
         cv.Optional(CONF_RADIO_ID): cv.use_id(cc1101.CC1101Component),
+        cv.Optional(CONF_FREQUENCIES): FREQUENCIES_SCHEMA,
         cv.Optional(CONF_NODE): _node_name,
         cv.Optional(CONF_TOPIC_PREFIX, default="rfbridge"): _topic_part,
         cv.Optional(CONF_MAX_QUEUE, default=4): cv.int_range(min=1, max=MAX_QUEUE_LIMIT),
@@ -75,6 +98,8 @@ def _radio_settings(full_config, config):
 def _final_validate(config):
     if CONF_RADIO_ID in config and _radio_settings(fv.full_config.get(), config) is None:
         raise cv.Invalid(f"{CONF_RADIO_ID}: cc1101 configuration not found")
+    if CONF_FREQUENCIES in config and CONF_RADIO_ID not in config:
+        raise cv.Invalid(f"{CONF_FREQUENCIES} needs {CONF_RADIO_ID} (the cc1101 to retune)")
     return config
 
 
@@ -97,6 +122,12 @@ async def to_code(config):
         freq_mhz, power_dbm = _radio_settings(CORE.config, config)
         cg.add_define("RF_BRIDGE_HAS_RADIO")
         cg.add(var.set_radio(radio, float(freq_mhz), float(power_dbm)))
+        f = config.get(CONF_FREQUENCIES) or FREQUENCIES_SCHEMA({})
+        cg.add(
+            var.set_frequencies(
+                *(float(f[k]) / 1e6 for k in (CONF_LUCCI_UC7216T, CONF_LUCCI_213280, CONF_SOMFY_RTS, CONF_RX))
+            )
+        )
 
     if CONF_NODE in config:
         cg.add(var.set_node(config[CONF_NODE]))

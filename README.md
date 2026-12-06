@@ -1,6 +1,6 @@
 # esphome-cc1101-rf-bridge
 
-> **Status: design phase.** No firmware or integration code yet. See [docs/PLAN.md](docs/PLAN.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Status: early development, nothing tested on hardware yet.** The protocol library, the `rf_bridge` ESPHome component and example configurations exist and compile (ESP8266 and ESP32); the firmware has not been flashed or run with a CC1101 yet, and the Home Assistant integration is not written. Setup guide: [docs/CONFIGURATION.md](docs/CONFIGURATION.md). Design: [docs/PLAN.md](docs/PLAN.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Control 433 MHz ceiling fans (Lucci-remote-compatible) and RTS-compatible blinds from
 [Home Assistant](https://www.home-assistant.io/) using a cheap ESP8266 (Wemos D1 mini) or ESP32

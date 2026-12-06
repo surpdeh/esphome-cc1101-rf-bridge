@@ -29,8 +29,15 @@ class RFBridge : public Component, public remote_base::RemoteReceiverListener {
   void set_receiver(remote_base::RemoteReceiverBase *rx) { this->has_rx_ = rx != nullptr; }
   void set_radio(cc1101::CC1101Component *radio, float freq_mhz, float power_dbm) {
     this->radio_ = radio;
-    this->freq_mhz_ = freq_mhz;
+    this->tuner_.set_current(freq_mhz);  // what the YAML configured; setup() retunes to the receive frequency
     this->power_dbm_ = power_dbm;
+  }
+  /// Carrier per protocol and for the receiver, in MHz (only used together with set_radio()).
+  void set_frequencies(float lucci_uc7216t, float lucci_213280, float somfy_rts, float rx) {
+    this->plan_.mhz[0] = lucci_uc7216t;
+    this->plan_.mhz[1] = lucci_213280;
+    this->plan_.mhz[2] = somfy_rts;
+    this->plan_.rx = rx;
   }
   void set_node(const char *node) { this->node_ = node; }
   void set_topic_prefix(const char *prefix) { this->prefix_ = prefix; }
@@ -51,13 +58,15 @@ class RFBridge : public Component, public remote_base::RemoteReceiverListener {
   void publish_info_();
   void fill_info_(rfb::InfoData *i) const;
   bool tx_quiet_(uint32_t now) const;
+  void retune_(float mhz);  // no-op when the radio is already there or there is no radio
 
   remote_base::RemoteTransmitterBase *tx_{nullptr};
   cc1101::CC1101Component *radio_{nullptr};
   bool has_rx_{false};
   bool rx_enabled_{true};
   bool was_connected_{false};
-  float freq_mhz_{0};
+  rfb::FreqPlan plan_;
+  rfb::FreqTracker tuner_;
   float power_dbm_{0};
   uint16_t max_payload_{512};
   const char *node_{nullptr};
