@@ -18,10 +18,13 @@ cp secrets.example.yaml secrets.yaml      # only needed so !secret references re
 for t in "${targets[@]}"; do
   sed 's#packages/security_secrets.yaml#packages/security_open.yaml#' "$t.yaml" > "release-$t.yaml"
   "$esphome" compile "release-$t.yaml"
-  b=".esphome/build/rfbridge/.pioenvs/rfbridge"
-  fac="$b/firmware.factory.bin"; ota="$b/firmware.ota.bin"
-  [ -f "$fac" ] || fac="$b/firmware.bin"
-  [ -f "$ota" ] || ota="$b/firmware.bin"
+  # ESP8266 (PlatformIO) keeps images in .pioenvs/<name>/, ESP32 (ESP-IDF) in build/; find them rather than assume.
+  b=".esphome/build/rfbridge"
+  fac="$(find "$b" -name firmware.factory.bin | head -n1)"
+  ota="$(find "$b" -name firmware.ota.bin | head -n1)"
+  [ -n "$ota" ] || ota="$(find "$b" \( -name firmware.bin -o -name rfbridge.bin \) -path '*build*' ! -path '*bootloader*' | head -n1)"
+  [ -n "$fac" ] || fac="$ota"
+  [ -n "$fac" ] && [ -n "$ota" ] || { echo "no firmware images found under $b" >&2; find "$b" -name '*.bin' >&2; exit 1; }
   cp "$fac" "$out/$t.factory.bin"; cp "$ota" "$out/$t.ota.bin"
   rm -rf .esphome
 done
