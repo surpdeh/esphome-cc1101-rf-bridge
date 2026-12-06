@@ -46,7 +46,8 @@ if(ARDUINOJSON_DIR AND EXISTS ${ARDUINOJSON_DIR}/ArduinoJson.h)
   # SYSTEM: third-party headers must not trip -Werror on newer compilers
   target_include_directories(json_glue SYSTEM PRIVATE ${ARDUINOJSON_DIR})
   set_target_properties(json_glue PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-  target_compile_options(json_glue PRIVATE -Wall -Wextra -Werror -O1 -g)
+  # ArduinoJson trips -Wmaybe-uninitialized on newer GCC (reported against the inlined caller); keep it a warning
+  target_compile_options(json_glue PRIVATE -Wall -Wextra -Werror -Wno-error=maybe-uninitialized -O1 -g)
   if(RF_SANITIZE)
     target_compile_options(json_glue PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=undefined)
     target_link_options(json_glue PRIVATE -fsanitize=address,undefined)
