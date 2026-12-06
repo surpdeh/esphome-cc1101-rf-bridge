@@ -279,6 +279,15 @@ class Writer {
 
 }  // namespace
 
+size_t log_safe(char *out, size_t cap, const char *s) {
+  if (cap == 0) return 0;
+  size_t n = 0;
+  for (const unsigned char *p = (const unsigned char *) (s ? s : ""); *p && n + 1 < cap; p++)
+    out[n++] = (*p >= 0x20 && *p < 0x7F) ? (char) *p : '?';
+  out[n] = 0;
+  return n;
+}
+
 size_t json_escape(char *out, size_t cap, const char *s) {
   Writer w(out, cap);
   w.str(s);

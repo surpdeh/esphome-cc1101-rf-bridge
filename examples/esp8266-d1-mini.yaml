@@ -9,7 +9,7 @@
 #   CC1101 SO   -> GPIO12 (D6)      CC1101 GDO2 -> GPIO4  (D2)  receive data (from the radio)
 #   CC1101 VCC  -> 3V3, GND -> G
 #
-# Not tested on hardware yet (see ../README.md).
+# Bench-tested for transmit, retuning and request handling only, see ../docs/BENCH-TESTS.md for what is and is not verified.
 
 substitutions:
   name: rfbridge          # node name: MQTT topics are rfbridge/<name>/..., add a number per board if you have several

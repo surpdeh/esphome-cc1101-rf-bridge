@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# BENCH / SOAK SELF-TEST firmware: the same hardware configuration as esp8266-d1-mini.yaml, plus a self-test package
+# that makes the board transmit synthetic requests and feed hostile payloads to the rf_bridge component on its own
+# (rf_bridge.inject, no network needed), and log a status line every minute. NOT for production: it TRANSMITS BY ITSELF.
+# Safe values only (Lucci DIP 1-1-1-1 / 1-0-1-0, remote ids 0xFFFF / 0xF00D, RTS addresses 0xABCDEF / 0xA1B2C3, -20 dBm).
+#
+# Build:   cp secrets.example.yaml secrets.yaml ; esphome run bench-selftest.yaml
+# Profiles (override with `esphome -s name value ...`):
+#   bench  (default below): valid request every 12 s, hostile case every 2 s
+#   soak:  -s valid_period 45 -s hostile_period 30        (one short burst every ~45 s)
+# See ../docs/BENCH-TESTS.md and ../tools/bench/README.md.
+
+substitutions:
+  name: rfbridge
+  tx_power: "-20"          # dBm
+  valid_period: "12"       # s between valid synthetic requests (0 = off); must be >= 12 (longest request about 5 s)
+  hostile_period: "2"      # s between hostile / invalid cases (0 = off)
+  freq_test_at: "0"        # uptime in s of a one-shot config/set freq_mhz test followed by a planned reboot (0 = off)
+
+esphome:
+  name: ${name}
+  name_add_mac_suffix: false
+
+esp8266:
+  board: d1_mini
+
+logger:
+  level: INFO
+
+external_components:
+  - source:
+      type: local
+      path: ../components
+    components: [rf_bridge]
+
+packages:
+  mqtt: !include packages/runtime_mqtt.yaml
+  security: !include packages/security_secrets.yaml
+  selftest: !include packages/selftest.yaml
+
+wifi:
+  ap:
+    ssid: ${name}
+    ap_timeout: 90s
+
+captive_portal:
+
+web_server:
+  port: 80
+  version: 2
+
+spi:
+  clk_pin: GPIO14
+  miso_pin: GPIO12
+  mosi_pin: GPIO13
+
+cc1101:
+  id: radio
+  cs_pin: GPIO15
+  frequency: 433.98MHz
+  modulation_type: ASK/OOK
+  output_power: ${tx_power}
+  symbol_rate: 5000
+  filter_bandwidth: 203kHz
+
+remote_transmitter:
+  id: rf_tx
+  pin: GPIO5
+  carrier_duty_percent: 100
+  on_transmit:
+    then:
+      - cc1101.begin_tx: radio
+  on_complete:
+    then:
+      - cc1101.begin_rx: radio
+
+remote_receiver:
+  id: rf_rx
+  pin: GPIO4
+  tolerance: 25%
+  filter: 100us
+  idle: 5ms
+  buffer_size: 4kb
+
+rf_bridge:
+  id: bridge
+  transmitter_id: rf_tx
+  receiver_id: rf_rx
+  radio_id: radio
+  frequencies:
+    lucci_uc7216t: 433.98MHz
+    lucci_213280: 433.98MHz
+    somfy_rts: 433.42MHz
+    rx: 433.98MHz
+
+sensor:
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+  - platform: wifi_signal
+    name: "Wi-Fi signal"
+    update_interval: 60s
+  - platform: debug
+    free:
+      name: "Free heap"
+    block:
+      name: "Largest free heap block"
+    loop_time:
+      name: "Loop time"
+
+debug:
+  update_interval: 60s

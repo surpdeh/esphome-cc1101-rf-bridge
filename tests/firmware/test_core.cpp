@@ -276,6 +276,16 @@ static void test_json() {
   CHECK_STR(b, "{\"ok\":false,\"error\":\"unsupported\"}");
   emit("cfg", "", b);
 
+  // log_safe: ids from the network must not forge log lines or terminal escapes
+  {
+    char o[16];
+    size_t k = log_safe(o, sizeof o, "a\r\nb\x1b[2J\x7f\xc3\xa9z");
+    CHECK(k == 12 && strcmp(o, "a??b?[2J???z") == 0, "log_safe replaces control and non-ASCII bytes: [%s]", o);
+    k = log_safe(o, 4, "abcdef");
+    CHECK(k == 3 && strcmp(o, "abc") == 0, "log_safe truncates to cap-1");
+    CHECK(log_safe(o, sizeof o, nullptr) == 0 && o[0] == 0, "log_safe(nullptr)");
+    CHECK(log_safe(o, 0, "x") == 0, "log_safe cap 0");
+  }
   // json_escape directly
   n = json_escape(b, sizeof b, "a\"b");
   CHECK(n == 6 && strcmp(b, "\"a\\\"b\"") == 0, "json_escape");

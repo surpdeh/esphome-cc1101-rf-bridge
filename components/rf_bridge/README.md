@@ -78,8 +78,8 @@ component retunes it **once per request**, before the first frame, only if the p
 (1 kHz resolution). After the request, if nothing else is queued and a receiver is configured, it retunes back to `rx`; otherwise it
 stays where it is. The `cc1101` setter goes through IDLE, writes FREQ, and returns to RX with calibration; `begin_tx` / `begin_rx` then
 run around every frame as before. Consequence: while the bridge listens on `rx`, it cannot hear remotes on the other carrier (the 203 kHz
-filter is narrower than the 560 kHz spacing). Not yet verified on hardware: that the retune settles in time, and that the blinds and fans
-respond at these exact frequencies.
+filter is narrower than the 560 kHz spacing). Verified on a bench board with an RTL-SDR: the retune settles before the first frame of the next request and the two carriers
+are 559.7 kHz apart as planned. Not yet verified: that real blinds and fans respond at these exact frequencies.
 
 ## Availability: will and birth messages
 
@@ -142,7 +142,9 @@ Transmit power defaults low in the examples; check your country's rules for 433 
 ## Limitations
 
 * `remote_transmitter` bit-bangs the pulses on ESP8266, so timing jitter is about 6 us (measured in the spike) and a frame blocks the loop for its whole duration.
-* `cc1101.begin_tx` / `begin_rx` run around every frame (the transmitter triggers them per `send`), adding a short radio recalibration
-  between frames; whether receivers tolerate that for every model is to be confirmed on the bench.
-* RX of real remotes has not yet been verified with hardware, nor the per-protocol retune.
+* `cc1101.begin_tx` / `begin_rx` run around every frame (the transmitter triggers them per `send`), adding a radio recalibration
+  and a loop pass between frames. Measured with an RTL-SDR: every frame period is longer than nominal by about 2.4 ms for the Lucci
+  protocols (24.26 ms -> 26.6 ms, +9.6 %; 36.05 -> 38.5 ms, +7 %) and 2.9 ms for RTS (+2 %); pulse widths inside a frame are exact. The inter-frame
+  gap grows from 11.8 to 14.2 ms (uc7216t). Whether real receivers tolerate that is to be confirmed with real fans.
+* RX of real remotes has not yet been verified with hardware.
 * Frequency and power changes at runtime depend on the `cc1101` component's setters and are not persisted.

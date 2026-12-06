@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ESPHome package: bench / soak self-test for the rf_bridge component (used by examples/bench-selftest.yaml).
+# Needs substitutions `valid_period`, `hostile_period` (seconds, 0 = off) and `freq_test_at` (seconds of uptime, 0 = off).
+#
+# What it does, once per second (logic in selftest.h, data in selftest_data.h):
+#   * every `valid_period` s: a harmless SYNTHETIC valid request, rotating over the three protocols, all buttons and
+#     commands, several repeat counts (RTS counter increments), injected with the rf_bridge.inject action
+#   * every `hostile_period` s: the next case of a rotation of ~260 hostile/invalid payloads (all of tests/vectors/invalid.json
+#     plus oversize, control characters, nesting, duplicated keys, config/set abuse and floods), expected result logged
+#   * once a minute: a status line (uptime, heap, result counts by code, mismatch count) at INFO
+# Result lines of the component are counted by the logger callback below. See docs/BENCH-TESTS.md and tools/bench/.
+#
+# Not for production: it transmits on its own.
+
+esphome:
+  includes:
+    - packages/selftest.h
+    - packages/selftest_data.h
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          auto &t = selftest::S();
+          t.valid_period = ${valid_period};
+          t.hostile_period = ${hostile_period};
+          t.ft_at = id(ft_done) ? 0 : ${freq_test_at};
+          id(boot_count)++;
+          t.boot = id(boot_count);
+          ESP_LOGI("st", "BOOT n=%u reset='%s' info='%s' valid=%us hostile=%us ft=%us",
+                   (unsigned) id(boot_count), ESP.getResetReason().c_str(), ESP.getResetInfo().c_str(),
+                   (unsigned) t.valid_period, (unsigned) t.hostile_period, (unsigned) t.ft_at);
+
+globals:
+  - id: boot_count
+    type: uint32_t
+    restore_value: true
+    initial_value: '0'
+  - id: ft_done           # the one-shot frequency test (bench only) ran
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+
+logger:
+  on_message:
+    level: INFO
+    then:
+      - lambda: 'selftest::S().on_log(tag, message);'
+
+script:
+  - id: st_slot
+    mode: parallel
+    parameters:
+      i: int
+    then:
+      - if:
+          condition:
+            lambda: 'return selftest::S().used(i);'
+          then:
+            - lambda: 'selftest::S().begin_inject(i);'
+            - if:
+                condition:
+                  lambda: 'return selftest::S().is_cfg(i);'
+                then:
+                  - rf_bridge.inject:
+                      topic: config/set
+                      payload: !lambda 'return selftest::S().payload(i);'
+                else:
+                  - rf_bridge.inject:
+                      payload: !lambda 'return selftest::S().payload(i);'
+            - lambda: 'selftest::S().end_inject(i);'
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: 'selftest::S().tick(millis());'
+      # all slots of one tick run back to back inside this action list (no yield in between), which is what makes
+      # the flood cases reach the queue before loop() can drain it
+      - script.execute: {id: st_slot, i: 0}
+      - script.execute: {id: st_slot, i: 1}
+      - script.execute: {id: st_slot, i: 2}
+      - script.execute: {id: st_slot, i: 3}
+      - script.execute: {id: st_slot, i: 4}
+      - script.execute: {id: st_slot, i: 5}
+      - script.execute: {id: st_slot, i: 6}
+      - script.execute: {id: st_slot, i: 7}
+      - script.execute: {id: st_slot, i: 8}
+      - script.execute: {id: st_slot, i: 9}
+      - script.execute: {id: st_slot, i: 10}
+      - script.execute: {id: st_slot, i: 11}
+      - script.execute: {id: st_slot, i: 12}
+      - script.execute: {id: st_slot, i: 13}
+      - if:
+          condition:
+            lambda: 'return selftest::S().restart_requested();'
+          then:
+            - globals.set:
+                id: ft_done
+                value: 'true'
+            - lambda: |-
+                global_preferences->sync();
+                App.safe_reboot();

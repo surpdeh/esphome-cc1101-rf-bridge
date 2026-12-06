@@ -103,10 +103,12 @@ void RFBridge::publish_info_() {
 void RFBridge::publish_tx_result_(const char *id, bool ok, rfb::ResErr err, unsigned frames, uint32_t ms) {
   char buf[rfb::kResultBufSize];
   const size_t n = rfb::build_tx_result(buf, sizeof buf, id, ok, err, frames, ms);
+  char safe_id[rfb::kMaxIdLen + 1];  // the id comes from the network: keep control characters out of the serial log
+  rfb::log_safe(safe_id, sizeof safe_id, id ? id : "?");
   if (ok)
-    ESP_LOGI(TAG, "tx %s: ok, %u frames, %u ms", id ? id : "?", frames, (unsigned) ms);
+    ESP_LOGI(TAG, "tx %s: ok, %u frames, %u ms", safe_id, frames, (unsigned) ms);
   else
-    ESP_LOGW(TAG, "tx %s: rejected: %s", id ? id : "?", rfb::res_err_name(err));
+    ESP_LOGW(TAG, "tx %s: rejected: %s", safe_id, rfb::res_err_name(err));
   if (!this->publish_(this->t_tx_result_, buf, n, 1, false)) ESP_LOGW(TAG, "tx/result not published (MQTT down?)");
 }
 
@@ -137,7 +139,9 @@ void RFBridge::handle_tx_(const char *payload, size_t len) {
     this->publish_tx_result_(id, false, err, 0, 0);
     return;
   }
-  ESP_LOGD(TAG, "queued %s: %s (pending %u)", id, rfb::protocol_name(params.proto), this->core_.pending());
+  char safe_id[rfb::kMaxIdLen + 1];
+  rfb::log_safe(safe_id, sizeof safe_id, id);
+  ESP_LOGD(TAG, "queued %s: %s (pending %u)", safe_id, rfb::protocol_name(params.proto), this->core_.pending());
 }
 
 void RFBridge::handle_config_(const char *payload, size_t len) {

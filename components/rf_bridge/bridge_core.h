@@ -173,6 +173,11 @@ size_t build_info(char *buf, size_t cap, const InfoData &i);
 // ok result of config/set echoes the effective settings; error results carry just the code.
 size_t build_config_result(char *buf, size_t cap, const char *id, ResErr err, const InfoData *state);
 
+// Copies s into out (NUL-terminated, at most cap-1 bytes) for the serial log: every byte that is not printable ASCII
+// (control characters such as CR/LF/ESC, DEL, and any byte >= 0x80) becomes '?', so a request id cannot forge log
+// lines or inject terminal escape sequences. Returns the length written.
+size_t log_safe(char *out, size_t cap, const char *s);
+
 // Appends a JSON string literal (with quotes) for s to out; used by the builders and tested directly.
 size_t json_escape(char *out, size_t cap, const char *s);  // returns bytes written (without NUL) or 0 on overflow
 

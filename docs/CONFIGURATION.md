@@ -1,8 +1,9 @@
 # Configuration guide
 
-How to build, wire, provision and check an RF bridge board. **Nothing in this guide has been tested on hardware yet**: the example
-configurations compile (ESP8266 and ESP32) and the protocol and core logic pass host tests, but no board has been flashed. Expect to
-find problems on the bench and please report them.
+How to build, wire, provision and check an RF bridge board. **Only part of this guide has been tested on hardware**: on a bench board the
+transmit path, retuning, request validation and queue were checked with an RTL-SDR and the serial log (see [BENCH-TESTS.md](BENCH-TESTS.md)); the
+captive portal, Wi-Fi station mode, the web UI settings, a real MQTT broker, OTA, receiving, and real fans and blinds have not been tried. Expect to
+find problems and please report them.
 
 Contents: [1 Parts and wiring](#1-parts-and-wiring), [2 Build and flash](#2-build-and-flash), [3 First boot: Wi-Fi and MQTT](#3-first-boot-wi-fi-and-mqtt),
 [4 Broker user and ACL](#4-broker-user-and-acl), [5 Check it works](#5-check-it-works), [6 Security trade-offs](#6-security-trade-offs),
@@ -157,8 +158,8 @@ UI and web API but sits unencrypted in flash. Use a dedicated broker user limite
 you can remove `web_server:` in your own build and use the compile-time mode ([section 7](#7-alternatives)).
 
 Cost on the ESP8266 (static, from the build): `esp8266-d1-mini.yaml` uses 36.1 kB of 80 kB RAM and 489 kB of 1044 kB flash (47 %). The same file with
-compile-time MQTT secrets uses 35.1 kB / 467 kB; web UI version 3 instead of 2 adds about 13 kB of flash. Runtime free heap has not been measured (no hardware run);
-the **Free heap** sensor reports it.
+compile-time MQTT secrets uses 35.1 kB / 467 kB; web UI version 3 instead of 2 adds about 13 kB of flash. Runtime free heap on the bench (fallback access point only, no Wi-Fi station, no MQTT): about 29 kB free, largest block about 29 kB, stable over the soak ([BENCH-TESTS.md](BENCH-TESTS.md)); it will be lower with Wi-Fi station and MQTT connections.
+The **Free heap** sensor reports it.
 
 ## 7. Alternatives
 
