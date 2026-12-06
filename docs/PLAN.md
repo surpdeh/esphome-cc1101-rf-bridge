@@ -15,7 +15,7 @@ Goal: control Lucci-remote-compatible ceiling fans and RTS-compatible blinds fro
 | First real device (fan, `lucci_213280`) | **Works** at +10 dBm; no response at -10 dBm | |
 | Real blinds, uc7216t fans, RX of real remotes | Not yet tested | Needs virtual-remote PROG pairing and DIP patterns |
 | Captive portal, real MQTT broker, web UI, OTA | Not yet tested | Board has only run without network |
-| 2 Home Assistant integration | **Not started** | Next major piece |
+| 2 Home Assistant integration | **Done against a fake board** | `custom_components/cc1101_rf_bridge`, 42 tests, [HOME-ASSISTANT.md](HOME-ASSISTANT.md). Untested on a real HA, broker or blind; `hassfest`/HACS validation not run yet (item 3) |
 | 3 GitHub CI and release workflows | **Not started** | |
 | 4 Install on the board with captive portal | **Not started** | |
 | 5 HA deployment and integration tests | **Not started** | |
@@ -29,7 +29,7 @@ Goal: control Lucci-remote-compatible ceiling fans and RTS-compatible blinds fro
 3. `remote_receiver` cannot report RSSI, so `rx` messages omit it; the receive frequency defaults to the Lucci carrier, so RTS remotes are not heard unless `frequencies.rx` is changed.
 4. Untested: RX, Wi-Fi/AP behaviour during long sends, OTA, captive portal.
 
-**Next steps:** test the remaining real devices (fan buttons, uc7216t fans, one blind with a virtual remote); then item 2 (HA integration, using the vectors), item 3 (CI/release), items 4-5 (install and integrate).
+**Next steps:** test the remaining real devices (fan buttons, uc7216t fans, one blind with a virtual remote); then item 3 (CI/release, including `hassfest` and HACS validation), items 4-5 (install and integrate).
 
 ## 0. Decisions
 

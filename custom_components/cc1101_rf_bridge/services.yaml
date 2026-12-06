@@ -1,0 +1,29 @@
+set_counter:
+  fields:
+    address:
+      required: true
+      example: "0xABCDEF"
+      selector:
+        text:
+    counter:
+      required: true
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 65535
+          mode: box
+skip_counter:
+  fields:
+    address:
+      required: true
+      example: "0xABCDEF"
+      selector:
+        text:
+    amount:
+      default: 16
+      selector:
+        number:
+          min: 1
+          max: 65535
+          mode: box

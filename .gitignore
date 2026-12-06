@@ -9,3 +9,5 @@ __pycache__/
 # raw RF captures and flash images can contain device addresses; share deliberately, not by accident
 *.cu8
 *.bin
+.coverage
+.pytest_cache/

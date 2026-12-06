@@ -1,0 +1,119 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add an RF bridge",
+        "description": "Enter the node name of the rf_bridge board (the MQTT topic is rfbridge/<node>). The board must be online.",
+        "data": { "node": "Node name" }
+      }
+    },
+    "error": {
+      "invalid_node": "Use 1 to 32 letters, digits, '-' or '_'.",
+      "no_response": "Nothing was received on rfbridge/<node>/status. Check the node name and that the board is connected to the broker.",
+      "bridge_offline": "The bridge is registered with the broker but reports offline."
+    },
+    "abort": {
+      "already_configured": "This bridge is already configured.",
+      "mqtt_unavailable": "The MQTT integration is not available."
+    }
+  },
+  "config_subentries": {
+    "fan": {
+      "entry_type": "Fan",
+      "initiate_flow": { "user": "Add fan" },
+      "step": {
+        "user": {
+          "title": "Add a fan",
+          "data": { "name": "Name", "protocol": "Remote model", "light": "Fan has a light" }
+        },
+        "code": {
+          "title": "Remote code",
+          "description": "Enter the code of the fan's remote by hand, or learn it by pressing a button on that remote.",
+          "menu_options": { "manual": "Enter the code", "learn": "Learn from the remote" }
+        },
+        "manual": {
+          "title": "Remote code",
+          "description": "DIP: the four switches as shown in the remote, left to right (ON = 1), for example 1-0-0-1. Remote ID: hex such as 0x46F3.",
+          "data": { "dip": "DIP switches", "remote_id": "Remote ID" }
+        },
+        "learn": { "title": "Learn from the remote" },
+        "learn_failed": {
+          "title": "Nothing heard",
+          "description": "No frame from a matching remote arrived within 60 seconds. Is receiving enabled on the bridge (the 'rx' flag in its info)?",
+          "menu_options": { "learn": "Try again", "manual": "Enter the code by hand" }
+        }
+      },
+      "progress": { "learn": "Press any button on the fan's remote now (waiting up to 60 seconds)." },
+      "error": { "invalid_dip": "Use four 0/1 values separated by '-', for example 1-0-0-1.", "invalid_remote_id": "Use a hex number up to 0xFFFF." },
+      "abort": {
+        "already_configured": "A fan with this code already exists.",
+        "bridge_not_loaded": "The bridge is not loaded; check that it is online."
+      }
+    },
+    "blind": {
+      "entry_type": "Blind",
+      "initiate_flow": { "user": "Add blind", "reconfigure": "Change travel times" },
+      "step": {
+        "user": {
+          "title": "Add a blind",
+          "description": "Travel times are used to estimate the position. Measure how long the blind takes to move from fully closed to fully open and back.",
+          "data": { "name": "Name", "travel_up": "Time to open fully", "travel_down": "Time to close fully" }
+        },
+        "source": {
+          "title": "Virtual remote",
+          "description": "Create a new virtual remote (recommended), or import one you already paired.",
+          "menu_options": { "new": "Create a new virtual remote", "import_remote": "Import an existing virtual remote" }
+        },
+        "pair": {
+          "title": "Pair with the blind",
+          "description": "A new virtual remote was created. Hold PROG on a paired remote until the blind jogs, then submit to send PROG from Home Assistant. Untick to pair later with the Pair (PROG) button.",
+          "data": { "send_prog": "Send PROG now" }
+        },
+        "import_remote": {
+          "title": "Import a virtual remote",
+          "description": "Never use the address of a real handheld remote. Enter the virtual remote's address and its current counter.",
+          "data": { "address": "Address (hex)", "counter": "Current counter" }
+        },
+        "reconfigure": {
+          "title": "Travel times",
+          "data": { "travel_up": "Time to open fully", "travel_down": "Time to close fully" }
+        }
+      },
+      "error": {
+        "invalid_address": "Use a 24-bit hex number such as 0xABCDEF.",
+        "prog_failed": "The bridge could not send PROG. Check that it is online and try again."
+      },
+      "abort": {
+        "already_configured": "A blind with this address already exists.",
+        "bridge_not_loaded": "The bridge is not loaded; check that it is online.",
+        "reconfigure_successful": "Travel times updated."
+      }
+    }
+  },
+  "selector": {
+    "fan_model": {
+      "options": {
+        "lucci_uc7216t": "Four DIP switches (UC7216T)",
+        "lucci_213280": "Remote ID (213280)"
+      }
+    }
+  },
+  "services": {
+    "set_counter": {
+      "name": "Set blind counter",
+      "description": "Set the next rolling-code counter of a blind address.",
+      "fields": {
+        "address": { "name": "Address", "description": "The blind's 24-bit address, for example 0xABCDEF." },
+        "counter": { "name": "Counter", "description": "The next counter to use." }
+      }
+    },
+    "skip_counter": {
+      "name": "Skip counter ahead",
+      "description": "Advance a blind's counter, for example after restoring Home Assistant from a backup.",
+      "fields": {
+        "address": { "name": "Address", "description": "The blind's 24-bit address." },
+        "amount": { "name": "Amount", "description": "How far to advance. Receivers accept counters a little ahead." }
+      }
+    }
+  }
+}

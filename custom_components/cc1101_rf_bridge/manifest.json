@@ -1,0 +1,13 @@
+{
+  "domain": "cc1101_rf_bridge",
+  "name": "CC1101 RF Bridge",
+  "codeowners": ["@surpdeh"],
+  "config_flow": true,
+  "dependencies": ["mqtt"],
+  "documentation": "https://github.com/surpdeh/esphome-cc1101-rf-bridge/blob/main/docs/HOME-ASSISTANT.md",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/surpdeh/esphome-cc1101-rf-bridge/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
