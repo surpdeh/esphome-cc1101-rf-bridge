@@ -1,0 +1,11 @@
+# secrets and local state: never commit
+secrets.yaml
+*.secret.yaml
+somfy_remotes.json
+*.bak-*
+.esphome/
+.venv/
+__pycache__/
+# raw RF captures and flash images can contain device addresses; share deliberately, not by accident
+*.cu8
+*.bin

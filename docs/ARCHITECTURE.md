@@ -1,0 +1,250 @@
+# Architecture
+
+Diagrams are [Mermaid](https://mermaid.js.org/) and render on GitHub.
+
+## 1. Principle: who owns what
+
+| Concern | Owner | Why |
+|---|---|---|
+| RF timing, framing, Manchester/scramble/checksum, repeats | **Microcontroller** (firmware) | Needs microsecond timing and a hardware radio |
+| Fan DIP switches / remote IDs, blind addresses, **rolling counters**, pairing, entity state | **Home Assistant** (custom integration, stored in HA's `.storage`, included in HA backups) | Survives reflashing or replacing the board; one place to back up |
+| Transport, availability (LWT), delivery | **MQTT broker** | Existing infrastructure; decouples the two sides |
+
+The microcontroller is a **stateless RF modem**: it receives "transmit this frame with these parameters" and answers "done" or "failed".
+
+## 2. System context (components, protocols)
+
+```mermaid
+flowchart LR
+  subgraph Devices["Controlled devices (433 MHz)"]
+    FAN["Ceiling fans<br/>Lucci-compatible remotes<br/>(OOK, fixed code)"]
+    BLIND["Blinds / awnings<br/>RTS-compatible<br/>(OOK, rolling code)"]
+    REM["Original handheld remotes"]
+  end
+
+  subgraph MCU["Microcontroller: ESP8266 + CC1101 (ESPHome firmware)"]
+    RF["CC1101 radio<br/>async OOK, GDO0 TX / GDO2 RX"]
+    FW["rf_bridge firmware<br/>protocol encoders/decoders"]
+  end
+
+  BROKER[("MQTT broker<br/>(Mosquitto)")]
+
+  subgraph HA["Home Assistant"]
+    INT["cc1101_rf_bridge integration<br/>device model + storage"]
+    ENT["Entities: fan, light, cover"]
+    UI["Dashboards, automations, voice"]
+  end
+
+  UI --> ENT --> INT
+  INT <-- "MQTT (TCP 1883), JSON messages" --> BROKER
+  BROKER <-- "MQTT, Wi-Fi" --> FW
+  FW <-- "SPI + 2 GPIO" --> RF
+  RF -- "433 MHz OOK TX" --> FAN
+  RF -- "433.42 MHz OOK TX" --> BLIND
+  REM -. "433 MHz, heard by RX" .-> RF
+```
+
+Protocols on each link:
+
+| Link | Protocol |
+|---|---|
+| HA ⇄ broker ⇄ firmware | MQTT 3.1.1, JSON payloads, QoS 1 for commands, retained for status and info |
+| Firmware ⇄ CC1101 | SPI (configuration) plus GDO0/GDO2 pins as asynchronous serial data (raw pulse timings) |
+| CC1101 ⇄ fan | OOK PWM-style frames (see section 5) |
+| CC1101 ⇄ blind | RTS: OOK, Manchester, 56-bit scrambled frame with rolling code (see section 5) |
+
+## 3. MQTT contract
+
+Base topic: `rfbridge/<node>` where `<node>` is the device name chosen when flashing (for example `rfbridge-01`).
+
+| Topic | Direction | Retained | Payload |
+|---|---|---|---|
+| `rfbridge/<node>/status` | fw → HA | yes (LWT) | `online` / `offline` |
+| `rfbridge/<node>/info` | fw → HA | yes | `{"version":"0.1.0","protocols":["lucci_uc7216t","lucci_213280","somfy_rts"],"freq_mhz":433.42}` |
+| `rfbridge/<node>/tx/set` | HA → fw | no (QoS 1) | transmit request (below) |
+| `rfbridge/<node>/tx/result` | fw → HA | no | `{"id":"…","ok":true,"frames":3,"ms":420}` or `{"id":"…","ok":false,"error":"busy"}` |
+| `rfbridge/<node>/rx` | fw → HA | no | decoded frame from a real remote (below). Used for state tracking and "learn" |
+| `rfbridge/<node>/config/set` | HA → fw | no | `{"rx":true,"freq_mhz":433.42,"power_dbm":-10}`: runtime radio settings |
+
+Transmit requests (`tx/set`). `id` is a unique string chosen by HA and echoed in the result.
+
+```jsonc
+// Lucci fan with DIP switches (12-bit frame)
+{"id":"a1","proto":"lucci_uc7216t","params":{"dip":"0-0-0-1","button":"HI"}}      // HI MED LOW OFF LIGHT
+
+// Lucci 213280 (no DIP, 16-bit remote id + button)
+{"id":"a2","proto":"lucci_213280","params":{"remote_id":"0x46F3","button":"SPEED3"}}  // POWER LIGHT REVERSE SPEED1..6
+
+// RTS-compatible blind. HA supplies the counter; HA has already persisted it
+{"id":"a3","proto":"somfy_rts","params":{"address":"0xABCDEF","counter":1234,"command":"up","repeats":2}}  // up down my prog ...
+```
+
+Received frame (`rx`):
+
+```json
+{"proto":"lucci_uc7216t","params":{"dip":"0-0-0-1","button":"HI"},"rssi":-62,"ts_ms":123456789}
+```
+
+The firmware validates every field (ranges, known protocol, known button) and rejects anything else with `ok:false`.
+
+## 4. Message flows
+
+### 4.1 Fan command (fixed code)
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant HA as HA fan entity
+  participant I as Integration
+  participant B as MQTT broker
+  participant F as Firmware
+  participant R as CC1101
+  participant D as Fan
+
+  U->>HA: set speed HIGH
+  HA->>I: async_set_percentage(100)
+  I->>I: look up stored DIP / remote id, map speed to button HI
+  I->>B: tx/set {id, lucci_uc7216t, dip, HI} (QoS 1)
+  B->>F: tx/set
+  F->>F: validate, encode frame, queue
+  F->>R: raw OOK pulses, ~15-20 repeats
+  R-->>D: 433 MHz frames
+  F->>B: tx/result {id, ok:true}
+  B->>I: tx/result
+  I->>HA: update optimistic state (speed=HIGH)
+```
+
+Fan remotes are one-way, so state is **optimistic**. If the RX path hears the real remote, the integration corrects its state from `rx` messages.
+
+### 4.2 Blind command (rolling code)
+
+```mermaid
+sequenceDiagram
+  participant HA as HA cover entity
+  participant I as Integration
+  participant S as HA storage
+  participant B as MQTT broker
+  participant F as Firmware
+  participant D as Blind
+
+  HA->>I: open_cover
+  I->>S: counter = counter + 1, save immediately
+  S-->>I: saved
+  I->>B: tx/set {id, somfy_rts, address, counter, up} (QoS 1)
+  B->>F: tx/set
+  F->>F: build and scramble frame
+  F-->>D: first frame + repeat frames
+  F->>B: tx/result {id, ok}
+  I->>HA: start time-based position tracking
+```
+
+Counter rules: HA increments and **persists before** publishing (at most one counter is wasted if the send fails; receivers accept counters a little ahead). If a result is missing, HA may retry with the same counter. A duplicate frame is the same thing as a normal RTS repeat.
+
+### 4.3 Pairing a virtual remote with a blind (HA service)
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant I as Integration (config flow)
+  participant F as Firmware
+  participant D as Blind
+  U->>I: add blind, name, generates random 24-bit address, counter 0
+  Note over U,D: hold PROG on a paired remote until the blind jogs
+  U->>I: press "Pair"
+  I->>F: tx/set {somfy_rts, command: prog, repeats 16}
+  F-->>D: PROG frames
+  D-->>U: blind jogs: learned
+```
+
+### 4.4 Learning an existing fan remote's code
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant I as Integration (config flow)
+  participant F as Firmware
+  U->>I: add fan, "learn from remote"
+  U->>F: press any button on the fan's remote
+  F->>I: rx {proto, params:{dip or remote_id}}
+  I->>I: store code in HA; no manual entry needed
+```
+
+### 4.5 Boot and recovery
+
+```mermaid
+sequenceDiagram
+  participant F as Firmware
+  participant B as MQTT broker
+  participant I as Integration
+  F->>B: connect (LWT = offline)
+  F->>B: status = online, info {...} (retained)
+  B->>I: status online
+  I->>I: entities become available
+  Note over F,I: firmware holds no pairing state, so a reflash or replaced board needs no restore
+```
+
+## 5. RF protocols (summary; full detail in the protocol docs when written)
+
+| Protocol | Frequency | Frame |
+|---|---|---|
+| `lucci_uc7216t` | 433 MHz band (confirm per remote) | sync pulse, 12 bits: `1 AAAA 0 BBBBBB` (4 DIP bits, one-hot button), unit T≈337 µs, bit 0 = 2T low + 1T high, bit 1 = 1T low + 2T high, ~35T gap, repeated ~20 times |
+| `lucci_213280` | 433 MHz band (confirm per remote) | sync pulse, 24 bits: 16-bit remote ID + 8-bit button code, T≈350 µs, ~10.5 ms gap, repeated ~15 times |
+| `somfy_rts` | 433.42 MHz | wakeup, hardware sync, software sync, 56 Manchester bits at 640 µs half-bit: key, command+checksum, 16-bit rolling counter, 24-bit address; bytes XOR-scrambled; repeat frames while the button is held |
+
+All three are OOK, so the CC1101 runs in async serial mode with the data on GDO0 (TX) and GDO2 (RX).
+
+## 6. Software module architecture
+
+```mermaid
+flowchart TB
+  subgraph FWR["Firmware (ESPHome external components, C++)"]
+    direction TB
+    MQ["rf_bridge: MQTT handler<br/>parse, validate, queue, publish results"]
+    Q["TX scheduler<br/>one frame per loop() so Wi-Fi and WDT keep running"]
+    P["protocols/ (pure C++, no ESPHome dependency)<br/>lucci_uc7216t, lucci_213280, somfy_rts<br/>encode(params) → pulses; decode(pulses) → params"]
+    RXH["RX decoder<br/>pulses from remote_receiver → rx messages"]
+    ESPH["ESPHome: cc1101, remote_transmitter, remote_receiver, mqtt, wifi (captive portal), ota"]
+    MQ --> Q --> P
+    P --> ESPH
+    ESPH --> RXH --> MQ
+  end
+
+  subgraph HAI["Home Assistant custom integration (Python): cc1101_rf_bridge"]
+    direction TB
+    CF["config_flow: add bridge, add fan, add blind, learn, pair"]
+    ST["storage (HA Store): devices, DIP/IDs, addresses, counters"]
+    BR["bridge client: MQTT publish/subscribe, id correlation, retries, availability"]
+    EN["entities: fan, light, cover (time-based position), button (PROG)"]
+    CF --> ST
+    EN --> ST
+    EN --> BR
+  end
+
+  BR <-- "MQTT contract (section 3)" --> MQ
+```
+
+Repository layout (planned):
+
+```
+components/rf_bridge/            # ESPHome external component
+  protocols/                     # pure C++, unit-tested on the host
+custom_components/cc1101_rf_bridge/   # Home Assistant integration (HACS-installable)
+tests/
+  vectors/                       # golden frames shared by firmware and integration tests
+  firmware/                      # host-side C++ tests
+  integration/                   # pytest-homeassistant-custom-component
+examples/                        # example ESPHome YAML, example HA setup
+docs/
+```
+
+## 7. Failure modes
+
+| Failure | Behaviour |
+|---|---|
+| Firmware offline | LWT sets `offline`; HA marks entities unavailable; commands are not queued blindly |
+| Result never arrives | HA times out, marks the command failed, and may retry with the same counter |
+| HA restarts mid-command | Counter was persisted first; at worst one counter is skipped |
+| Board replaced or reflashed | No state lost (state is in HA) |
+| HA storage lost, restored from backup | Counter may be behind; HA applies a "skip ahead" (for example +16) on restore, a documented recovery step |
+| Radio interference or missed frame | Fans: optimistic state may be wrong (use RX tracking); blinds: re-send |
+| Concurrent commands | Firmware answers `busy` or queues a small bounded FIFO; HA serialises per bridge |
