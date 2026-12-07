@@ -17,7 +17,7 @@ namespace esphome {
 namespace rf_bridge {
 
 static const char *const TAG = "rf_bridge";
-static const char *const VERSION = "0.1.1";
+static const char *const VERSION = "0.1.2";
 // Radio output right after a transmission (the receiver sees our own signal / the CC1101 switching back to RX).
 static const uint32_t RX_QUIET_AFTER_TX_MS = 300;
 
