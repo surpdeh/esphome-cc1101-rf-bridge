@@ -21,6 +21,12 @@ esphome:
 
 esp8266:
   board: d1_mini
+  # Keep the MQTT settings (and other restore_value entities) in flash. The default is RTC memory, which is lost
+  # whenever the board loses power.
+  restore_from_flash: true
+
+preferences:
+  flash_write_interval: 5s   # settings typed in the web UI reach flash quickly; flash is only written when a value changed
 
 logger:
   level: INFO
