@@ -68,7 +68,7 @@ jobs:
           cp site/index.html pages/
           cp dist/*.factory.bin pages/
           python3 tools/gen_manifests.py pages "${{ needs.check.outputs.version }}"
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: pages
       - name: Create GitHub release
