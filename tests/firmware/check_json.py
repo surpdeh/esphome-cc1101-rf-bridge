@@ -26,7 +26,7 @@ for ln in lines:
         assert obj["ok"] is False and obj["error"] in (
             "bad_params", "unknown_protocol", "unknown_button", "out_of_range", "busy", "too_large", "unsupported")
     if kind == "rx":
-        assert obj["proto"] in ("lucci_uc7216t", "lucci_213280", "somfy_rts") and isinstance(obj["ts_ms"], int)
+        assert obj["proto"] in ("lucci_uc7216t", "lucci_213280", "somfy_rts", "gate_opening") and isinstance(obj["ts_ms"], int)
         assert isinstance(obj["params"], dict) and obj["params"]
     if kind == "info":
         assert isinstance(obj["version"], str) and len(obj["protocols"]) == 3

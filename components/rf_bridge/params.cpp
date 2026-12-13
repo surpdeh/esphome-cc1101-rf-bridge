@@ -26,6 +26,7 @@ const char *protocol_name(Protocol p) {
     case Protocol::lucci_uc7216t: return "lucci_uc7216t";
     case Protocol::lucci_213280: return "lucci_213280";
     case Protocol::somfy_rts: return "somfy_rts";
+    case Protocol::gate_opening: return "gate_opening";
     case Protocol::none: break;
   }
   return "";

@@ -2,6 +2,7 @@
 // Umbrella header: frame-at-a-time transmit sequencer and receive decoder for all protocols.
 #pragma once
 #include "common.h"
+#include "gate_opening.h"
 #include "lucci_213280.h"
 #include "lucci_uc7216t.h"
 #include "params.h"
@@ -21,11 +22,12 @@ struct Decoded {
   uint8_t nbits = 0;          // bits decoded (12, 23, 24, 56)
   uint16_t remote_id = 0;     // 213280 (valid unless truncated)
   uint16_t counter = 0;       // somfy
-  uint32_t address = 0;       // somfy
+  uint32_t address = 0;       // somfy; gate_opening: the 20-bit unit id (code = data nibble)
   uint16_t unit_us = 0;       // estimated unit T (Lucci) or 0
 };
 
-// Decodes any supported protocol from one burst of signed pulses (Somfy if a ~4.8 ms high pulse is present, else Lucci).
+// Decodes any supported protocol from one burst of signed pulses (Somfy if a ~4.8 ms high pulse is present, else the
+// gate sensor, else Lucci; the gate check is strict and goes first because its 24-bit frame also looks like a 213280 one).
 bool decode_any(const pulse_t *p, size_t n, Decoded *out);
 
 // Transmit sequence for a validated request; owns no heap. Use begin(), then call next_frame() once per frame

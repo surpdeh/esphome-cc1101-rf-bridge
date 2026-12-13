@@ -12,7 +12,7 @@ Copy `custom_components/cc1101_rf_bridge` into your Home Assistant `custom_compo
 
 Enter the node name of the board (the part after `rfbridge/` in its topics). The flow subscribes to `rfbridge/<node>/status` and only continues if the board reports `online`. The bridge appears as a device with diagnostics: *Connected*, *Firmware version* (its attributes list protocols, frequencies and power) and *Last transmit* (`ok`, or the firmware error such as `busy`).
 
-Fans and blinds are **subentries** of the bridge: use **Add fan** / **Add blind** on the bridge entry.
+Fans, blinds and opening detectors are **subentries** of the bridge: use **Add fan** / **Add blind** / **Add opening detector** on the bridge entry.
 
 ## Fans
 
@@ -24,6 +24,12 @@ Fans and blinds are **subentries** of the bridge: use **Add fan** / **Add blind*
 The code is entered by hand (DIP as `1-0-0-1`, left to right as printed, ON = 1; remote id as `0x46F3`) or **learned**: choose *Learn from the remote*, press any button on the real remote, and the bridge's receiver supplies the code (needs `rx` enabled on the board, and for the 433.92 MHz carrier the receive frequency set to the remote's).
 
 Fan state is **optimistic**: the remotes are one way. The entities show `assumed_state`. Frames heard from the real remote correct the state; frames heard within 3 s after our own transmission for the same fan are ignored so an echo cannot flip a toggle twice. For the 213280, *turn off* only sends POWER when Home Assistant believes the fan is on; if the model is out of step, set a speed once to resynchronise.
+
+## Opening detectors (gate sensors)
+
+A 433 MHz gate-opening sensor (protocol `gate_opening`, receive only) transmits when the gate **opens** and sends nothing when it closes. It is therefore an **event entity** (`event.<name>_opening`, event type `opened`), not an open/closed sensor: use it as an automation trigger (for example, *When event.front_gate_opening fires*). Nothing is ever transmitted for it.
+
+*Add opening detector* asks for a name, then the detector's 20-bit ID (hex such as `0xF00D1`) by hand or **learned**: choose *Learn by opening the gate* and open the gate (or trigger the sensor). The bridge must receive near 433.85 MHz with a wide filter, see [CONFIGURATION.md](CONFIGURATION.md#opening-detector-gate-sensor-receive-setup). One opening is reported once, however many frames the sensor repeats.
 
 ## Blinds
 

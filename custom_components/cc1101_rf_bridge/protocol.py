@@ -14,6 +14,9 @@ PROTO_UC7216T = "lucci_uc7216t"
 PROTO_213280 = "lucci_213280"
 PROTO_RTS = "somfy_rts"
 PROTOCOLS = (PROTO_UC7216T, PROTO_213280, PROTO_RTS)
+# Receive-only: the board decodes it and publishes rx messages, but it cannot transmit it (tx/set rejects it).
+PROTO_GATE = "gate_opening"
+GATE_DATA_OPENED = 8
 
 UC_BUTTONS = ("HI", "MED", "LOW", "OFF", "LIGHT")
 T213_BUTTONS = ("POWER", "LIGHT", "REVERSE", "SPEED1", "SPEED2", "SPEED3", "SPEED4", "SPEED5", "SPEED6")
@@ -122,6 +125,10 @@ def valid_dip(value: str) -> bool:
 
 def format_remote_id(value: int) -> str:
     return f"0x{value:04X}"
+
+
+def format_gate_id(value: int) -> str:
+    return f"0x{value:05X}"
 
 
 def format_address(value: int) -> str:

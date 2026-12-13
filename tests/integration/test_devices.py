@@ -281,3 +281,32 @@ async def test_requests_are_valid_per_the_firmware_contract(hass, board, hass_st
     for request in board.requests:
         validate_request(request)
         json.dumps(request)
+
+
+GATE = {"subentry_type": "gate", "title": "Front gate", "unique_id": "gate_opening:0xF00D1", "subentry_id": "g1",
+        "data": {"gate_id": "0xF00D1"}}
+
+
+async def test_gate_event_fires_only_for_its_own_opening(hass, board):
+    await add_entry(hass, board, [GATE])
+    entity_id = "event.front_gate_opening"
+    state = hass.states.get(entity_id)
+    assert state is not None and state.state == "unknown"
+    board.rx("gate_opening", {"id": "0x12345", "data": 8})  # another detector
+    board.rx("gate_opening", {"id": "0xF00D1", "data": 4})  # not the "opened" code
+    board.rx("lucci_213280", {"remote_id": "0xF00D", "button": "POWER"})
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "unknown"
+    board.rx("gate_opening", {"id": "0xf00d1", "data": 8})
+    await hass.async_block_till_done()
+    state = hass.states.get(entity_id)
+    assert state.state != "unknown" and state.attributes["event_type"] == "opened"
+    assert state.attributes["id"] == "0xF00D1"
+    assert board.requests == []  # receive only: nothing is ever transmitted for a gate
+
+
+async def test_gate_event_unavailable_when_bridge_offline(hass, board):
+    await add_entry(hass, board, [GATE])
+    async_fire_mqtt_message(hass, f"{BASE}/status", "offline", 1, False)
+    await hass.async_block_till_done()
+    assert hass.states.get("event.front_gate_opening").state == "unavailable"

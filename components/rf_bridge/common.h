@@ -13,9 +13,9 @@ typedef int32_t pulse_t;
 enum class Err : uint8_t { ok = 0, bad_params, unknown_protocol, unknown_button, out_of_range };
 const char *err_name(Err e);  // "ok", "bad_params", "unknown_protocol", "unknown_button", "out_of_range"
 
-enum class Protocol : uint8_t { none = 0, lucci_uc7216t, lucci_213280, somfy_rts };
+enum class Protocol : uint8_t { none = 0, lucci_uc7216t, lucci_213280, somfy_rts, gate_opening };
 const char *protocol_name(Protocol p);         // "" for none
-Protocol protocol_from_name(const char *name);  // case-sensitive; Protocol::none if unknown
+Protocol protocol_from_name(const char *name);  // transmit protocols only (case-sensitive); none if unknown, and for the receive-only gate_opening
 
 // Largest number of pulses one frame can need (Somfy repeat frame: 14 hw-sync pulses + 2 sw-sync + 112
 // half-bit pulses + 1 gap = 129 worst case). Callers pass a buffer of at least this many pulse_t (516 bytes).

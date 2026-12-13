@@ -204,3 +204,52 @@ async def test_reconfigure_blind_travel_times(hass, board, hass_storage):
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful"
     await hass.async_block_till_done()
     assert entry.subentries["b1"].data["travel_up"] == 30.0
+
+
+async def _gate_to_code_menu(hass, entry, name="Front gate"):
+    result = await _subentry(hass, entry, "gate")
+    assert result["type"] is FlowResultType.FORM
+    result = await _next(hass, result, {"name": name})
+    assert result["type"] is FlowResultType.MENU
+    return result
+
+
+async def test_add_gate_by_id_and_no_duplicates(hass, board):
+    entry = await add_entry(hass, board)
+    result = await _gate_to_code_menu(hass, entry)
+    result = await _next(hass, result, {"next_step_id": "manual"})
+    assert (await _next(hass, result, {"gate_id": "0x100000"}))["errors"] == {"gate_id": "invalid_gate_id"}
+    result = await _next(hass, result, {"gate_id": "f00d1"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert next(iter(entry.subentries.values())).data == {"gate_id": "0xF00D1"}
+    assert hass.states.get("event.front_gate_opening") is not None
+    result = await _gate_to_code_menu(hass, entry, name="Again")
+    result = await _next(hass, result, {"next_step_id": "manual"})
+    result = await _next(hass, result, {"gate_id": "0xF00D1"})
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "already_configured"
+
+
+async def test_learn_gate_from_opening(hass, board):
+    entry = await add_entry(hass, board)
+    result = await _gate_to_code_menu(hass, entry)
+    result = await _next(hass, result, {"next_step_id": "learn"})
+    assert result["type"] is FlowResultType.SHOW_PROGRESS
+    board.rx("lucci_213280", {"remote_id": "0x46F3", "button": "SPEED3"})  # another protocol is ignored
+    board.rx("gate_opening", {"id": "0x12345", "data": 8})
+    await hass.async_block_till_done()
+    result = await _next(hass, result)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert next(iter(entry.subentries.values())).data["gate_id"] == "0x12345"
+
+
+async def test_learn_gate_timeout_offers_retry_or_manual(hass, board):
+    entry = await add_entry(hass, board)
+    with patch.object(config_flow, "LEARN_TIMEOUT", 0.05):
+        result = await _gate_to_code_menu(hass, entry)
+        result = await _next(hass, result, {"next_step_id": "learn"})
+        assert result["type"] is FlowResultType.SHOW_PROGRESS
+        await asyncio.sleep(0.15)
+        await hass.async_block_till_done()
+        result = await _next(hass, result)
+    assert result["type"] is FlowResultType.MENU and result["step_id"] == "learn_failed"

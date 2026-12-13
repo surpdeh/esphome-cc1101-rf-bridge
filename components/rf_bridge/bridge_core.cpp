@@ -348,6 +348,13 @@ size_t build_rx(char *buf, size_t cap, const Decoded &d, uint32_t ts_ms, bool ha
       w.raw(",\"key\":");
       w.u(d.key);
       break;
+    case Protocol::gate_opening:
+      format_hex(d.address, 5, tmp);
+      w.raw("\"id\":");
+      w.str(tmp);
+      w.raw(",\"data\":");
+      w.u(d.code);
+      break;
     case Protocol::none: break;
   }
   w.ch('}');

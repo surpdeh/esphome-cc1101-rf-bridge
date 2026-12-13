@@ -8,11 +8,13 @@ CONF_NODE = "node"
 
 SUBENTRY_FAN = "fan"
 SUBENTRY_BLIND = "blind"
+SUBENTRY_GATE = "gate"
 
 CONF_PROTOCOL = "protocol"
 CONF_DIP = "dip"
 CONF_REMOTE_ID = "remote_id"
 CONF_ADDRESS = "address"
+CONF_GATE_ID = "gate_id"
 CONF_LIGHT = "light"
 CONF_TRAVEL_UP = "travel_up"
 CONF_TRAVEL_DOWN = "travel_down"

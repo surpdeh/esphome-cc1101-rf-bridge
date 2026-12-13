@@ -16,8 +16,9 @@ cp secrets.example.yaml secrets.yaml
 sed 's#packages/runtime_mqtt.yaml#packages/secrets_mqtt.yaml#' esp8266-d1-mini.yaml > variant-d1-secrets-mqtt.yaml
 sed 's#packages/security_secrets.yaml#packages/security_open.yaml#' esp8266-d1-mini.yaml > variant-d1-open.yaml
 sed 's#^  version: 2#  version: 3#' esp8266-d1-mini.yaml > variant-d1-web3.yaml
+sed -e 's#^  filter_bandwidth: 203kHz.*#  filter_bandwidth: 325kHz#' -e 's#^    rx: 433.98MHz.*#    rx: 433.90MHz\n  rx_min_interval: 2s#' esp8266-d1-mini.yaml > variant-d1-gate-rx.yaml
 fail=0
-for f in esp8266-d1-mini esp32-devkit variant-d1-secrets-mqtt variant-d1-open variant-d1-web3; do
+for f in esp8266-d1-mini esp32-devkit variant-d1-secrets-mqtt variant-d1-open variant-d1-web3 variant-d1-gate-rx; do
   [ -n "${ONLY:-}" ] && [[ " $ONLY " != *" $f "* ]] && continue
   echo "=== $cmd $f"
   if "$esphome" "$cmd" "$f.yaml" > "$work/$f.log" 2>&1; then

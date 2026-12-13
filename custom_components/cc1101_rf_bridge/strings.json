@@ -88,6 +88,39 @@
         "bridge_not_loaded": "The bridge is not loaded; check that it is online.",
         "reconfigure_successful": "Travel times updated."
       }
+    },
+    "gate": {
+      "entry_type": "Opening detector",
+      "initiate_flow": { "user": "Add opening detector" },
+      "step": {
+        "user": {
+          "title": "Add an opening detector",
+          "description": "A gate sensor that transmits when the gate opens. Closing sends nothing, so it appears as an event, not an open/closed state.",
+          "data": { "name": "Name" }
+        },
+        "code": {
+          "title": "Detector ID",
+          "description": "Enter the detector's 20-bit ID by hand, or learn it by opening the gate.",
+          "menu_options": { "manual": "Enter the ID", "learn": "Learn by opening the gate" }
+        },
+        "manual": {
+          "title": "Detector ID",
+          "description": "A 20-bit hex number such as 0xF00D1 (up to 5 hex digits).",
+          "data": { "gate_id": "Detector ID" }
+        },
+        "learn": { "title": "Learn the detector" },
+        "learn_failed": {
+          "title": "Nothing heard",
+          "description": "No opening was received within 60 seconds. Is receiving enabled on the bridge, tuned near 433.85 MHz with a filter of about 325 kHz?",
+          "menu_options": { "learn": "Try again", "manual": "Enter the ID by hand" }
+        }
+      },
+      "progress": { "learn": "Open the gate now, or trigger the detector (waiting up to 60 seconds)." },
+      "error": { "invalid_gate_id": "Use a hex number up to 0xFFFFF." },
+      "abort": {
+        "already_configured": "An opening detector with this ID already exists.",
+        "bridge_not_loaded": "The bridge is not loaded; check that it is online."
+      }
     }
   },
   "selector": {

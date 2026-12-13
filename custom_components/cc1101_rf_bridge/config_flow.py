@@ -33,6 +33,7 @@ from homeassistant.helpers.selector import (
 from .const import (
     CONF_ADDRESS,
     CONF_DIP,
+    CONF_GATE_ID,
     CONF_LIGHT,
     CONF_NODE,
     CONF_PROTOCOL,
@@ -43,12 +44,15 @@ from .const import (
     DOMAIN,
     SUBENTRY_BLIND,
     SUBENTRY_FAN,
+    SUBENTRY_GATE,
     TOPIC_PREFIX,
 )
 from .protocol import (
     PROTO_213280,
+    PROTO_GATE,
     PROTO_UC7216T,
     format_address,
+    format_gate_id,
     format_remote_id,
     parse_hex,
     valid_dip,
@@ -94,7 +98,7 @@ class RFBridgeConfigFlow(ConfigFlow, domain=DOMAIN):
     @classmethod
     @callback
     def async_get_supported_subentry_types(cls, config_entry: ConfigEntry) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_FAN: FanSubentryFlow, SUBENTRY_BLIND: BlindSubentryFlow}
+        return {SUBENTRY_FAN: FanSubentryFlow, SUBENTRY_BLIND: BlindSubentryFlow, SUBENTRY_GATE: GateSubentryFlow}
 
 
 async def _probe(hass: HomeAssistant, node: str) -> str | None:
@@ -225,6 +229,72 @@ class FanSubentryFlow(_DeviceFlow):
             if subentry.data.get(CONF_PROTOCOL) == self._protocol and subentry.data.get(key) == code:
                 return self.async_abort(reason="already_configured")
         return self.async_create_entry(title=self._name, data=data, unique_id=f"{self._protocol}:{code}")
+
+
+class GateSubentryFlow(_DeviceFlow):
+    """Add an opening detector (gate sensor): its 20-bit id by hand, or learned by opening the gate."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._name = ""
+        self._learn_task: asyncio.Task[dict[str, Any]] | None = None
+        self._learned: dict[str, Any] | None = None
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if not self._entry_loaded():
+            return self.async_abort(reason="bridge_not_loaded")
+        if user_input is not None:
+            self._name = user_input[CONF_NAME].strip()
+            return await self.async_step_code()
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({vol.Required(CONF_NAME): str}))
+
+    async def async_step_code(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return self.async_show_menu(step_id="code", menu_options=["manual", "learn"])
+
+    async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                return self._finish(format_gate_id(parse_hex(user_input[CONF_GATE_ID], 0xFFFFF)))
+            except ValueError:
+                errors[CONF_GATE_ID] = "invalid_gate_id"
+        return self.async_show_form(
+            step_id="manual", data_schema=vol.Schema({vol.Required(CONF_GATE_ID): str}), errors=errors
+        )
+
+    async def async_step_learn(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        if self._learn_task is None:
+            # eager: the rx listener is registered before the gate can be opened
+            self._learn_task = self.hass.async_create_task(
+                self._bridge().async_wait_rx(PROTO_GATE, LEARN_TIMEOUT), eager_start=True
+            )
+        if not self._learn_task.done():
+            return self.async_show_progress(step_id="learn", progress_action="learn", progress_task=self._learn_task)
+        task, self._learn_task = self._learn_task, None
+        try:
+            self._learned = task.result()
+        except (TimeoutError, asyncio.CancelledError):
+            self._learned = None
+        return self.async_show_progress_done(next_step_id="learned")
+
+    async def async_step_learned(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        try:
+            if self._learned is None:
+                raise ValueError
+            code = format_gate_id(parse_hex(str(self._learned["params"]["id"]), 0xFFFFF))
+        except (KeyError, ValueError):
+            self._learned = None
+            return self.async_show_menu(step_id="learn_failed", menu_options=["learn", "manual"])
+        return self._finish(code)
+
+    async def async_step_learn_failed(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return self.async_show_menu(step_id="learn_failed", menu_options=["learn", "manual"])
+
+    def _finish(self, code: str) -> SubentryFlowResult:
+        for subentry in self._get_entry().subentries.values():
+            if subentry.subentry_type == SUBENTRY_GATE and subentry.data.get(CONF_GATE_ID) == code:
+                return self.async_abort(reason="already_configured")
+        return self.async_create_entry(title=self._name, data={CONF_GATE_ID: code}, unique_id=f"{PROTO_GATE}:{code}")
 
 
 class BlindSubentryFlow(_DeviceFlow):

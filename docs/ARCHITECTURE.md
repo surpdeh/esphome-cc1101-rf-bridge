@@ -86,7 +86,10 @@ Received frame (`rx`):
 
 ```json
 {"proto":"lucci_uc7216t","params":{"dip":"0-0-0-1","button":"HI"},"ts_ms":123456789}
+{"proto":"gate_opening","params":{"id":"0xF00D1","data":8},"ts_ms":123456790}
 ```
+
+`gate_opening` (opening detector) is receive only: `tx/set` rejects it as `unknown_protocol`, and it is not listed in `info.protocols`. The sensor sends only when the gate opens; `data` 8 means "opened", other values are not published.
 
 `ts_ms` is the firmware uptime in ms (wraps after about 49 days). `rssi` (dBm) is only present if the firmware can read it; the current component cannot (ESPHome's `remote_receiver` does not report it), so it is omitted. Only complete, checksum-valid frames with a known button are published. Truncated frames, Somfy frames with a bad checksum, unknown codes and the Lucci release frames are dropped, and repeats of the same frame within `rx_min_interval` are published once (a held button gives one message).
 
@@ -195,8 +198,10 @@ sequenceDiagram
 | `lucci_uc7216t` | 433.98 MHz (default, configurable; confirm per remote) | sync pulse, 12 bits: `1 AAAA 0 BBBBBB` (4 DIP bits, one-hot button), unit T≈337 µs, bit 0 = 2T low + 1T high, bit 1 = 1T low + 2T high, ~35T gap, repeated ~20 times |
 | `lucci_213280` | 433.98 MHz (default, configurable; confirm per remote) | sync pulse, 24 bits: 16-bit remote ID + 8-bit button code, T≈350 µs, ~10.5 ms gap, repeated ~15 times |
 | `somfy_rts` | 433.42 MHz | wakeup, hardware sync, software sync, 56 Manchester bits at 640 µs half-bit: key, command+checksum, 16-bit rolling counter, 24-bit address; bytes XOR-scrambled; repeat frames while the button is held |
+| `gate_opening` (receive only) | about 433.85 MHz, 325 kHz filter | 24 bits: 20-bit unit id + 4-bit data (8 = opened), T≈490 µs, bit 0 = 1T high + 3T low, bit 1 = 3T high + 1T low, then a 1T sync pulse and ~31T gap; ~20 identical frames per opening, no counter or checksum |
 
-All three are OOK, so the CC1101 runs in async serial mode with the data on GDO0 (TX) and GDO2 (RX). The firmware retunes the radio once per request to the protocol's carrier (`frequencies:` option of `rf_bridge`) and back to the receive frequency when idle.
+
+All of them are OOK, so the CC1101 runs in async serial mode with the data on GDO0 (TX) and GDO2 (RX). The firmware retunes the radio once per request to the protocol's carrier (`frequencies:` option of `rf_bridge`) and back to the receive frequency when idle.
 
 ## 6. Software module architecture
 

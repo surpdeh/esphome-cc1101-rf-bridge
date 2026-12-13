@@ -75,7 +75,7 @@ cc1101:
   modulation_type: ASK/OOK
   output_power: ${tx_power}
   symbol_rate: 5000
-  filter_bandwidth: 203kHz
+  filter_bandwidth: 203kHz      # for an opening detector (gate sensor) see "Opening detector" in docs/CONFIGURATION.md
 
 remote_transmitter:
   id: rf_tx
@@ -107,7 +107,7 @@ rf_bridge:
     lucci_uc7216t: 433.98MHz
     lucci_213280: 433.98MHz
     somfy_rts: 433.42MHz
-    rx: 433.98MHz
+    rx: 433.98MHz               # opening detector (gate sensor): 433.90MHz here and filter_bandwidth: 325kHz above (untested)
 
 # Diagnostics, published to MQTT as rfbridge/<name>/sensor/<id>/state every 60 s
 sensor:

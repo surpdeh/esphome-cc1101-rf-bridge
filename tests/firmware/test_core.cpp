@@ -346,6 +346,89 @@ static void test_rx_json() {
   CHECK(decode_any(buf + bounds[1], bounds[2] - bounds[1], &rel) && rx_drop_reason(rel), "release frame dropped");
 }
 
+// ---- gate sensor (receive only; synthetic ids, never a real unit's) ---------------------------------------------------
+// One frame as the receiver reports it: 24 bit pairs, then the sync pulse and the long gap. `scale` (percent) skews
+// every pulse, `flags`: 1 = no trailing gap, 2 = no sync and no gap, 4 = leading gap.
+static size_t gate_frame(pulse_t *o, uint32_t value, unsigned t, unsigned scale, unsigned flags) {
+  size_t n = 0;
+  auto add = [&](int sign, unsigned us) { o[n++] = sign * (pulse_t) (us * scale / 100); };
+  if (flags & 4) add(-1, 20000);
+  for (int b = 23; b >= 0; b--) {
+    const bool one = (value >> b) & 1u;
+    add(+1, one ? 3 * t : t);
+    add(-1, one ? t : 3 * t);
+  }
+  if (!(flags & 2)) {
+    add(+1, t);
+    if (!(flags & 1)) add(-1, 31 * t);
+  }
+  return n;
+}
+
+static void test_gate() {
+  pulse_t buf[64];
+  Decoded d;
+  char b[256];
+  const unsigned ts[] = {479, 490, 497};
+  const uint32_t ids[] = {0xF00D1, 0x12345, 0x00001, 0xFFFFF};
+  for (unsigned t : ts)
+    for (uint32_t id : ids)
+      for (unsigned si = 0; si < 3; si++)
+        for (unsigned fi = 0; fi < 5; fi++) {
+          const unsigned scale = 100 + 20 * (si == 1) - 20 * (si == 2);  // 100, 120, 80
+          const unsigned flags = fi == 4 ? 5u : (fi == 3 ? 4u : fi);  // 0 1 2 4 5
+          const size_t n = gate_frame(buf, (id << 4) | 0x8, t, scale, flags);
+          const bool ok = decode_any(buf, n, &d);
+          CHECK(ok && d.proto == Protocol::gate_opening && d.address == id && d.code == 8 && d.nbits == 24 &&
+                    d.name && strcmp(d.name, "opened") == 0 && !rx_drop_reason(d),
+                "gate t=%u id=%05X scale=%u flags=%u", t, (unsigned) id, scale, flags);
+        }
+  // json
+  size_t n = gate_frame(buf, (0xF00D1u << 4) | 0x8, 490, 100, 0);
+  CHECK(decode_any(buf, n, &d), "gate decode");
+  build_rx(b, sizeof b, d, 77, false, 0);
+  CHECK_STR(b, "{\"proto\":\"gate_opening\",\"params\":{\"id\":\"0xF00D1\",\"data\":8},\"ts_ms\":77}");
+  emit("rx", "", b);
+  // another data nibble is decoded but dropped (unknown code)
+  n = gate_frame(buf, (0xF00D1u << 4) | 0x4, 490, 100, 0);
+  CHECK(decode_any(buf, n, &d) && d.proto == Protocol::gate_opening && d.code == 4 && rx_drop_reason(d), "data 4 dropped");
+  // different ids give different fingerprints
+  Decoded d2;
+  n = gate_frame(buf, (0x12345u << 4) | 0x8, 490, 100, 0);
+  CHECK(decode_any(buf, n, &d2) && rx_fingerprint(d) != rx_fingerprint(d2), "fingerprint per id");
+  // negatives: 23 and 25 bits, a bad pulse, a stray pulse before the end
+  n = gate_frame(buf, 0xF00D18, 490, 100, 0);
+  CHECK(!gate_decode(buf + 2, n - 2, &d), "23 bits rejected");
+  pulse_t big[80];
+  size_t m = gate_frame(big, 0xF00D18, 490, 100, 2);
+  big[m++] = 490;
+  big[m++] = -1470;
+  CHECK(!gate_decode(big, m, &d), "25 bits rejected");
+  n = gate_frame(buf, 0xF00D18, 490, 100, 0);
+  buf[10] = 2300;
+  CHECK(!gate_decode(buf, n, &d), "bad pulse rejected");
+  n = gate_frame(buf, 0xF00D18, 490, 100, 0);
+  buf[n - 2] = 4000;  // sync pulse far too long
+  CHECK(!gate_decode(buf, n, &d), "bad sync rejected");
+  // Lucci frames are not gate frames, and gate frames are not Lucci frames
+  TxParams p = t213(1);
+  n = encode_all(p, buf, 64, nullptr, 0);
+  CHECK(n > 0 && !gate_decode(buf, n, &d), "213280 is not a gate frame");
+  p = uc(1);
+  pulse_t ucbuf[200];
+  n = encode_all(p, ucbuf, 200, nullptr, 0);
+  CHECK(n >= 26 && !gate_decode(ucbuf, 26, &d), "uc7216t is not a gate frame");
+  n = gate_frame(buf, (0xF00D1u << 4) | 0x8, 490, 100, 0);
+  CHECK(!t213_decode(buf, n, &d) || d.proto == Protocol::lucci_213280, "t213 may see it, decode_any must not");
+  CHECK(decode_any(buf, n, &d) && d.proto == Protocol::gate_opening, "decode_any prefers gate");
+  // receive only: never accepted as a transmit protocol
+  CHECK(protocol_from_name("gate_opening") == Protocol::none, "gate_opening is not a tx protocol");
+  CHECK_STR(protocol_name(Protocol::gate_opening), "gate_opening");
+  // noise
+  for (size_t i = 0; i < 20; i++) buf[i] = (i & 1) ? -300 : 300;
+  CHECK(!gate_decode(buf, 20, &d) && !gate_decode(buf, 0, &d), "noise/empty");
+}
+
 static void test_debounce() {
   RxDebounce db;
   db.set_interval(500);
@@ -531,6 +614,7 @@ int main(int argc, char **argv) {
                {"tick guards, wrap-around, 64-char id", test_tick_guards},
                {"json builders and id escaping", test_json},
                {"rx json and drop reasons", test_rx_json},
+               {"gate sensor decode", test_gate},
                {"rx debounce", test_debounce},
                {"config validation", test_config},
                {"frequency per protocol", test_freq},

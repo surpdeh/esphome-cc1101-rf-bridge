@@ -13,6 +13,7 @@ Timing and bit layouts are described there; this file is the API.
 | `params.h/.cpp` | `Value`, `TxRequest` (flat request model), `TxParams` (validated), `validate()`, hex/DIP parse and format helpers |
 | `lucci_uc7216t.*`, `lucci_213280.*`, `somfy_rts.*` | button tables, per-protocol `Encoder` and decoder |
 | `lucci_pwm.*` | pulse-width coding shared by both Lucci remotes (internal) |
+| `gate_opening.*` | opening detector (gate sensor), receive only: `gate_decode()` (no encoder; `protocol_from_name("gate_opening")` is `none`, so `tx/set` rejects it) |
 | `protocols.h/.cpp` | umbrella: `TxSequence`, `encode_all()`, `Decoded`, `decode_any()` |
 
 ## Transmit
@@ -65,7 +66,7 @@ field names/presence, types and formats, button/command name, ranges. Errors: `b
 ## Receive
 
 `decode_any(pulses, n, &Decoded)` takes one burst of signed pulses as `remote_receiver` reports it (idle 5 ms).
-It picks Somfy if a ~4.8 ms high pulse is present, else Lucci by bit count (12 = uc7216t, 24 / 23 = 213280).
+It picks Somfy if a ~4.8 ms high pulse is present, else the gate sensor (strict: exactly 24 high/low pairs with 1T/3T pulses, 250-750 / 1000-1900 us), else Lucci by bit count (12 = uc7216t, 24 / 23 = 213280). The gate check goes before Lucci because its 24-bit frame would otherwise be mis-read as a 213280 one.
 `uc_decode`, `t213_decode`, `rts_decode` decode a single protocol.
 
 * Lucci: unit estimated from the data; each bit decided by comparing its low and high pulse; passes vectors with +-20% per-pulse jitter.
@@ -74,6 +75,8 @@ It picks Somfy if a ~4.8 ms high pulse is present, else Lucci by bit count (12 =
 * Somfy: locates the software sync, accepts a buffer that starts at the wake-up, any hw-sync, or the software sync, with or without the trailing gap.
   Returns the frame even if the checksum fails (`checksum_ok = false`); `name` is the canonical command (`my`, never `stop`).
 * `Decoded` is 32 bytes; decoders use about 150 bytes of stack at most and never allocate.
+
+* Gate sensor: `Decoded::address` holds the 20-bit unit id, `code` the data nibble, `name` is `"opened"` for 8 and `nullptr` (dropped) otherwise. The burst may start with a gap and end with the 1T sync pulse and gap, or lack either. Repeats are collapsed by the `rx_min_interval` debounce (set it to about 2 s).
 
 Use `format_dip()` / `format_hex()` to build the `rx` message strings.
 

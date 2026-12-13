@@ -131,13 +131,34 @@ mosquitto_pub ... -t rfbridge/rfbridge/tx/set \
 ```
 
 Each request is answered on `.../tx/result`, for example `{"id":"t1","ok":true,"frames":23,"ms":560}` or `{"id":"t1","ok":false,"error":"unknown_button"}`.
-Press a button on a real remote: an `rx` message with the decoded code appears (only for remotes on the `rx` frequency, 433.98 MHz by default).
+Press a button on a real remote: an `rx` message with the decoded code appears (only for remotes inside the receive filter around the `rx` frequency, 433.98 MHz by default; for gate sensors see "Opening detector" below).
 The full list of fields and errors is in [../tests/vectors/SCHEMA.md](../tests/vectors/SCHEMA.md) and
 [../components/rf_bridge/README.md](../components/rf_bridge/README.md).
 
 Test without any network: the `rf_bridge.inject` action runs a request from a timer and logs the result (see the component README). The UART log
 (`esphome logs esp8266-d1-mini.yaml`, level INFO) shows one line per request. Without Wi-Fi and MQTT this exercises the encoder, queue, frame timing
 and radio retuning, but not the broker path, the web UI or RX of real remotes.
+
+### Opening detector (gate sensor): receive setup
+
+The detector transmits OOK near 433.77-433.91 MHz (the oscillators of two units were 136 kHz apart), not on 433.98 MHz, and its
+filter must be wider than the 203 kHz used for the remotes. One receiver setting that covers both the gate sensors and the
+433.98 MHz fan remotes (the bridge has a single `rx` frequency):
+
+```yaml
+cc1101:
+  filter_bandwidth: 325kHz
+rf_bridge:
+  frequencies:
+    rx: 433.90MHz
+  rx_min_interval: 2s     # one opening is ~20 identical frames over ~1.3 s; report it once
+```
+
+Then open the gate: an `rx` message `{"proto":"gate_opening","params":{"id":"0xF00D1","data":8},...}` appears (the id here is a
+synthetic example). Add the detector in Home Assistant using that id. **Untested on a real CC1101** at the time of writing: the
+decoder is verified against RTL-SDR captures only. If the output is noisy or nothing arrives, check the RTL-SDR capture of the same opening, narrow the
+bandwidth or tune `rx` to the detector's own carrier. A wider filter lowers sensitivity and raises noise for the other remotes: check
+that your fan remotes are still received.
 
 ## 6. Security trade-offs
 
