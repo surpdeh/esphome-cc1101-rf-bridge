@@ -30,7 +30,7 @@ jobs:
       - run: yamllint --strict -c .yamllint.yaml examples .github .yamllint.yaml
       - name: Generated test header is up to date
         run: python3 tools/gen_test_header.py --check
-      - uses: fsfe/reuse-action@v5
+      - uses: fsfe/reuse-action@v6
 
   firmware-tests:
     runs-on: ubuntu-latest
